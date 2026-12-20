@@ -412,7 +412,8 @@ candidates limited, 5 provider failed, 6 conflict on take, 1 other.
 
 `internal/catalog` knows the agent CLIs muster can use: id, executable name,
 version command, login command, docs URL, data-policy note, a provider template,
-and install recipes per OS / package manager (`brew`, `winget`, `scoop`, `npm`,
+the `GOOS/GOARCH` platforms where it does not run (with the reason; setup offers no
+install there and prints the reason instead), and install recipes per OS / package manager (`brew`, `winget`, `scoop`, `npm`,
 official installer). Each recipe records its source URL and a `checked` date;
 recipes are data only.
 `muster setup` first loads the host and user config and stops with exit 1, writing

@@ -110,7 +110,9 @@ and the user's approval.
 ```
 
 Log in by running `copilot` and then `/login`. It requires an active GitHub Copilot
-subscription and is `paid`, so automatic selection needs the user's approval.
+subscription and is `paid`, so automatic selection needs the user's approval. It does
+not run on Intel Macs: its darwin-x64 binary, shipped by both npm and Homebrew, crashes at
+start (seen with 1.0.129), so `muster setup` does not offer to install it there.
 
 ### Google Antigravity CLI
 

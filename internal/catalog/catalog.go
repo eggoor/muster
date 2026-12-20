@@ -32,7 +32,10 @@ type CLI struct {
 	Note           string
 	Requires       []Prereq
 	Recipes        []Recipe
-	Template       config.Provider
+	// Unsupported maps "GOOS/GOARCH" to why the CLI does not run there; setup
+	// offers no install on those platforms.
+	Unsupported map[string]string
+	Template    config.Provider
 }
 
 // All returns the built-in catalog entries.
@@ -175,6 +178,10 @@ var entries = []CLI{
 		LoginArgs:   nil, // run `copilot` then `/login`
 		DocsURL:     "https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli",
 		Note:        "requires an active GitHub Copilot subscription; login by running `copilot` then `/login`",
+		Unsupported: map[string]string{
+			"darwin/amd64": "its Intel macOS binary, from npm and Homebrew alike, crashes at start " +
+				"(dyld: unsupported thread-local, larger than 4GB); seen with 1.0.129 on 2026-12-20",
+		},
 		Requires: []Prereq{
 			{Executable: "node", MinVersion: "22", Note: "required for npm install"},
 		},

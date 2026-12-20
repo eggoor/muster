@@ -202,6 +202,7 @@ func TestPlanRecipeChoice(t *testing.T) {
 	tests := []struct {
 		name    string
 		goos    string
+		goarch  string
 		report  Report
 		sel     Selection
 		want    map[string][]string // cli -> argv (nil means no argv)
@@ -356,6 +357,29 @@ func TestPlanRecipeChoice(t *testing.T) {
 			},
 		},
 		{
+			name:   "copilot is not offered on intel macs",
+			goos:   "darwin",
+			goarch: "amd64",
+			report: baseReport,
+			sel:    Selection{Only: []string{"copilot"}},
+			want: map[string][]string{
+				"copilot": nil,
+			},
+			wantMsg: map[string]string{
+				"copilot": "GitHub Copilot CLI does not run on darwin/amd64: its Intel macOS binary",
+			},
+		},
+		{
+			name:   "copilot uses npm on apple silicon",
+			goos:   "darwin",
+			goarch: "arm64",
+			report: baseReport,
+			sel:    Selection{Only: []string{"copilot"}},
+			want: map[string][]string{
+				"copilot": {"npm", "install", "-g", "@github/copilot"},
+			},
+		},
+		{
 			name:   "agy installs with brew on darwin",
 			goos:   "darwin",
 			report: baseReport,
@@ -387,7 +411,7 @@ func TestPlanRecipeChoice(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			env := Env{GOOS: tt.goos}
+			env := Env{GOOS: tt.goos, GOARCH: tt.goarch}
 			steps := Plan(tt.report, env, tt.sel)
 			if tt.sel.None {
 				if len(steps) != 0 {

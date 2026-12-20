@@ -195,6 +195,7 @@ func runSetup(args []string, g globalOptions, d deps, stdin io.Reader, stdout, s
 	printSetupConfig(msgOut, cfg)
 	env := setup.Env{
 		GOOS:     runtime.GOOS,
+		GOARCH:   runtime.GOARCH,
 		LookPath: d.lookPath,
 		Run: func(ctx context.Context, argv []string, interactive bool) ([]byte, error) {
 			if interactive {

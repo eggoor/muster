@@ -100,6 +100,28 @@ func TestTemplatesValidateAndRecipesHaveSourceAndChecked(t *testing.T) {
 		}
 	}
 
+	for _, c := range all {
+		for platform, why := range c.Unsupported {
+			goos, goarch, ok := strings.Cut(platform, "/")
+			if !ok || why == "" {
+				t.Errorf("%s: unsupported %q needs GOOS/GOARCH and a reason (%q)", c.ID, platform, why)
+			}
+			switch goos {
+			case "darwin", "linux", "windows", "freebsd":
+			default:
+				t.Errorf("%s: unsupported %q: unknown OS", c.ID, platform)
+			}
+			switch goarch {
+			case "amd64", "arm64":
+			default:
+				t.Errorf("%s: unsupported %q: unknown arch", c.ID, platform)
+			}
+		}
+	}
+	if cop, _ := Get("copilot"); cop.Unsupported["darwin/amd64"] == "" {
+		t.Error("copilot should be unsupported on darwin/amd64")
+	}
+
 	problems := config.Validate(cat)
 	for _, p := range problems {
 		if p.Severity == "error" {

@@ -17,6 +17,7 @@ import (
 // Env provides injectable dependencies for setup operations.
 type Env struct {
 	GOOS     string
+	GOARCH   string
 	LookPath func(string) (string, error)
 	Run      func(ctx context.Context, argv []string, interactive bool) (out []byte, err error)
 	In       io.Reader
@@ -361,13 +362,20 @@ func Plan(report Report, env Env, sel Selection) []Step {
 		if ok && st.Installed {
 			continue
 		}
-		step := planOne(c, report, env.GOOS)
+		step := planOne(c, report, env.GOOS, env.GOARCH)
 		steps = append(steps, step)
 	}
 	return steps
 }
 
-func planOne(c catalog.CLI, report Report, goos string) Step {
+func planOne(c catalog.CLI, report Report, goos, goarch string) Step {
+	if why, ok := c.Unsupported[goos+"/"+goarch]; ok {
+		return Step{
+			CLI:     c.ID,
+			Note:    c.Note,
+			Message: fmt.Sprintf("%s does not run on %s/%s: %s", c.Name, goos, goarch, why),
+		}
+	}
 	var reasons []string
 	for i := range c.Recipes {
 		r := c.Recipes[i]
