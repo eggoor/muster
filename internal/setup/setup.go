@@ -22,6 +22,9 @@ type Env struct {
 	In       io.Reader
 	Out      io.Writer
 	Now      func() time.Time
+	// Writable reports whether files can be created in dir. Nil uses a probe
+	// that creates and removes a temporary file.
+	Writable func(dir string) bool
 }
 
 // RequirementStatus reports whether a prerequisite is satisfied.
@@ -39,7 +42,10 @@ type CLIStatus struct {
 	Installed bool
 	Path      string
 	Version   string
-	Requires  []RequirementStatus
+	// RunErr is set when the version command failed: the CLI is on PATH but
+	// does not run as it is.
+	RunErr   string
+	Requires []RequirementStatus
 }
 
 // Report is the result of detection.
@@ -47,6 +53,12 @@ type Report struct {
 	CLIs        []CLIStatus
 	Managers    map[string]bool
 	NodeVersion string
+	// NPMGlobalDir is the folder npm installs global packages into, when
+	// "npm config get prefix" answered.
+	NPMGlobalDir string
+	// NPMGlobalReadOnly is true when NPMGlobalDir cannot be written by this
+	// user, so "npm install -g" would fail with EACCES.
+	NPMGlobalReadOnly bool
 }
 
 // Selection controls which missing CLIs to plan.
@@ -76,6 +88,10 @@ type StepResult struct {
 	Confirmed bool
 	Ran       bool
 	Installed bool
+	// Broken is true when the CLI was installed but its version command
+	// failed, so it cannot be used as it is; BrokenErr says why.
+	Broken    bool
+	BrokenErr string
 	Output    string
 	Err       string
 	Time      time.Time
@@ -92,6 +108,12 @@ func Detect(ctx context.Context, env Env) Report {
 	}
 
 	report.NodeVersion = detectNodeVersion(ctx, env)
+	if report.Managers["npm"] {
+		report.NPMGlobalDir = detectNPMGlobalDir(ctx, env)
+		if report.NPMGlobalDir != "" && !writable(env, report.NPMGlobalDir) {
+			report.NPMGlobalReadOnly = true
+		}
+	}
 
 	for _, c := range catalog.All() {
 		st := CLIStatus{ID: c.ID}
@@ -99,7 +121,7 @@ func Detect(ctx context.Context, env Env) Report {
 		if err == nil {
 			st.Installed = true
 			st.Path = path
-			st.Version = detectVersion(ctx, env, c.VersionArgs)
+			st.Version, st.RunErr = runVersion(ctx, env, c.VersionArgs)
 		}
 		for _, req := range c.Requires {
 			rs := RequirementStatus{
@@ -118,6 +140,58 @@ func Detect(ctx context.Context, env Env) Report {
 		report.CLIs = append(report.CLIs, st)
 	}
 	return report
+}
+
+// detectNPMGlobalDir returns the folder "npm install -g" writes packages to:
+// <prefix>/lib/node_modules, or <prefix>\node_modules on Windows. It returns ""
+// when npm does not say.
+func detectNPMGlobalDir(ctx context.Context, env Env) string {
+	out, err := env.Run(ctx, []string{"npm", "config", "get", "prefix"}, false)
+	if err != nil {
+		return ""
+	}
+	prefix := firstLine(out, 0)
+	if prefix == "" {
+		return ""
+	}
+	if env.GOOS == "windows" {
+		return filepath.Join(prefix, "node_modules")
+	}
+	return filepath.Join(prefix, "lib", "node_modules")
+}
+
+func writable(env Env, dir string) bool {
+	if env.Writable != nil {
+		return env.Writable(dir)
+	}
+	return dirWritable(dir)
+}
+
+// dirWritable reports whether a file can be created in dir, or, if dir does
+// not exist yet, in its nearest existing parent (npm creates the rest).
+func dirWritable(dir string) bool {
+	for {
+		info, err := os.Stat(dir)
+		if err == nil {
+			if !info.IsDir() {
+				return false
+			}
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+	f, err := os.CreateTemp(dir, ".muster-write-check-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
 }
 
 func detectNodeVersion(ctx context.Context, env Env) string {
@@ -141,15 +215,22 @@ func detectBinaryVersion(ctx context.Context, env Env, exe string) string {
 	return firstLine(out, 80)
 }
 
-func detectVersion(ctx context.Context, env Env, versionArgs []string) string {
+// runVersion runs a CLI's version command. On success it returns the first
+// line of its output. On failure it returns "" and a short description: the
+// command, the error and the first line of its output, if any.
+func runVersion(ctx context.Context, env Env, versionArgs []string) (version, runErr string) {
 	if len(versionArgs) == 0 {
-		return ""
+		return "", ""
 	}
 	out, err := env.Run(ctx, versionArgs, false)
-	if err != nil && len(out) == 0 {
-		return ""
+	if err == nil {
+		return firstLine(out, 80), ""
 	}
-	return firstLine(out, 80)
+	cmd := strings.Join(versionArgs, " ")
+	if line := firstLine(out, 200); line != "" {
+		return "", fmt.Sprintf("%s: %v: %s", cmd, err, line)
+	}
+	return "", fmt.Sprintf("%s: %v", cmd, err)
 }
 
 func firstLine(b []byte, max int) string {
@@ -302,6 +383,10 @@ func planOne(c catalog.CLI, report Report, goos string) Step {
 				reasons = append(reasons, msg)
 				continue
 			}
+			if report.NPMGlobalReadOnly {
+				reasons = append(reasons, npmReadOnlyMessage(report, goos))
+				continue
+			}
 		}
 		// Recipe is eligible (even if NeedsElevation: shown, never run).
 		step := Step{
@@ -368,6 +453,15 @@ func nodePrereqMessage(c catalog.CLI, report Report) string {
 	return ""
 }
 
+// npmReadOnlyMessage explains why "npm install -g" would fail and how to fix it.
+func npmReadOnlyMessage(report Report, goos string) string {
+	fix := "use Node.js from nvm, or run: npm config set prefix ~/.npm-global and add ~/.npm-global/bin to PATH"
+	if goos == "windows" {
+		fix = "use a Node.js installed for your user, or run: npm config set prefix %APPDATA%\\npm"
+	}
+	return fmt.Sprintf("npm installs global packages into %s, which you cannot write to; %s", report.NPMGlobalDir, fix)
+}
+
 func prereqStrings(c catalog.CLI) []string {
 	var out []string
 	for _, req := range c.Requires {
@@ -405,6 +499,7 @@ func Execute(ctx context.Context, env Env, steps []Step, ask func(Step) bool, dr
 	results := make([]StepResult, 0, len(steps))
 	for _, step := range steps {
 		res := StepResult{Step: step, Time: now(env)}
+		// A step that cannot run gets its explanation from the "->" line below.
 		printStep(outw, step)
 
 		if len(step.Argv) == 0 || step.NeedsElevation {
@@ -456,13 +551,30 @@ func Execute(ctx context.Context, env Env, steps []Step, ask func(Step) bool, dr
 			res.Installed = true
 		}
 		if res.Installed {
-			fmt.Fprintln(outw, "  -> installed")
+			if msg := checkRuns(ctx, env, step.CLI); msg != "" {
+				res.Broken = true
+				res.BrokenErr = msg
+				fmt.Fprintf(outw, "  -> installed, but it does not run: %s\n", msg)
+			} else {
+				fmt.Fprintln(outw, "  -> installed")
+			}
 		} else {
 			fmt.Fprintln(outw, "  -> command finished but executable not found on PATH")
 		}
 		results = append(results, res)
 	}
 	return results
+}
+
+// checkRuns runs the CLI's version command and returns "" when it succeeds, or
+// a short description of the failure.
+func checkRuns(ctx context.Context, env Env, cliID string) string {
+	c, ok := catalog.Get(cliID)
+	if !ok {
+		return ""
+	}
+	_, runErr := runVersion(ctx, env, c.VersionArgs)
+	return runErr
 }
 
 func printStep(out io.Writer, step Step) {
@@ -483,9 +595,6 @@ func printStep(out io.Writer, step Step) {
 	}
 	if step.Note != "" {
 		fmt.Fprintf(out, "  note: %s\n", step.Note)
-	}
-	if step.Message != "" && len(step.Argv) == 0 {
-		fmt.Fprintf(out, "  message: %s\n", step.Message)
 	}
 }
 

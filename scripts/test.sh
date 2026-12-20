@@ -26,7 +26,8 @@ for target in \
 	darwin/amd64 \
 	linux/amd64 \
 	linux/arm64 \
-	freebsd/amd64
+	freebsd/amd64 \
+	freebsd/arm64
 do
 	GOOS="${target%/*}"
 	GOARCH="${target#*/}"

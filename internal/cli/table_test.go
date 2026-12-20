@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/eggoor/muster/internal/config"
+	"github.com/eggoor/muster/internal/setup"
 )
 
 func TestListColumnsAligned(t *testing.T) {
@@ -69,5 +70,62 @@ func TestSetupKeepsInvalidConfig(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || string(got) != string(broken) {
 		t.Fatalf("config changed: %q, %v", got, err)
+	}
+}
+
+func TestPrintSetupReportNPMLine(t *testing.T) {
+	tests := []struct {
+		name   string
+		report setup.Report
+		want   string
+	}{
+		{
+			name:   "npm found",
+			report: setup.Report{Managers: map[string]bool{"npm": true}},
+			want:   "  npm     found\n",
+		},
+		{
+			name: "npm found but global folder read-only",
+			report: setup.Report{
+				Managers:          map[string]bool{"npm": true},
+				NPMGlobalDir:      "/usr/local/lib/node_modules",
+				NPMGlobalReadOnly: true,
+			},
+			want: "  npm     found, but /usr/local/lib/node_modules is not writable\n",
+		},
+		{
+			name:   "npm missing",
+			report: setup.Report{Managers: map[string]bool{}},
+			want:   "  npm     missing\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var b strings.Builder
+			printSetupReport(&b, tt.report)
+			if !strings.Contains(b.String(), tt.want) {
+				t.Fatalf("report = %q, want line %q", b.String(), tt.want)
+			}
+		})
+	}
+}
+
+func TestPrintSetupReportCLIThatDoesNotRun(t *testing.T) {
+	report := setup.Report{
+		CLIs: []setup.CLIStatus{
+			{ID: "opencode", Installed: true, Version: "opencode v2.2.0", Path: "/usr/local/bin/opencode"},
+			{ID: "copilot", Installed: true, Path: "/usr/local/bin/copilot", RunErr: "copilot --version: signal: abort trap"},
+		},
+		Managers: map[string]bool{},
+	}
+	var b strings.Builder
+	printSetupReport(&b, report)
+	for _, want := range []string{
+		"  opencode  installed  opencode v2.2.0  /usr/local/bin/opencode\n",
+		"  copilot   installed  /usr/local/bin/copilot\n    does not run: copilot --version: signal: abort trap\n",
+	} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatalf("report = %q, want %q", b.String(), want)
+		}
 	}
 }

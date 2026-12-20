@@ -237,7 +237,7 @@ func runSetup(args []string, g globalOptions, d deps, stdin io.Reader, stdout, s
 	if !dryRun {
 		installedNow := map[string]bool{}
 		for _, r := range results {
-			if r.Ran && r.Err == "" && r.Installed {
+			if r.Ran && r.Err == "" && r.Installed && !r.Broken {
 				installedNow[r.Step.CLI] = true
 			}
 		}
@@ -303,13 +303,16 @@ func printSetupReport(w io.Writer, report setup.Report) {
 	idW, versionW := 0, 0
 	for _, st := range report.CLIs {
 		idW = max(idW, len(st.ID))
-		if st.Installed {
+		if st.Installed && st.RunErr == "" {
 			versionW = max(versionW, len(st.Version))
 		}
 	}
 	fmt.Fprintln(w, "Detected CLIs:")
 	for _, st := range report.CLIs {
-		if st.Installed {
+		if st.Installed && st.RunErr != "" {
+			fmt.Fprintf(w, "  %-*s  %-9s  %s\n", idW, st.ID, "installed", st.Path)
+			fmt.Fprintf(w, "    does not run: %s\n", st.RunErr)
+		} else if st.Installed {
 			fmt.Fprintf(w, "  %-*s  %-9s  %-*s  %s\n", idW, st.ID, "installed", versionW, st.Version, st.Path)
 		} else {
 			fmt.Fprintf(w, "  %-*s  missing\n", idW, st.ID)
@@ -325,7 +328,9 @@ func printSetupReport(w io.Writer, report setup.Report) {
 	fmt.Fprintln(w, "Package managers:")
 	tw := newTable(w)
 	for _, name := range []string{"npm", "brew", "winget", "scoop"} {
-		if report.Managers[name] {
+		if name == "npm" && report.Managers[name] && report.NPMGlobalReadOnly {
+			fmt.Fprintf(tw, "  %s\tfound, but %s is not writable\n", name, report.NPMGlobalDir)
+		} else if report.Managers[name] {
 			fmt.Fprintf(tw, "  %s\tfound\n", name)
 		} else {
 			fmt.Fprintf(tw, "  %s\tmissing\n", name)

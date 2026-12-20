@@ -433,12 +433,19 @@ without the parts it could not read). Then it writes the built-in catalog,
 With `--json` every human line, prompts included, goes to stderr and stdout carries
 only the summary, whose `config` field holds `path`, `action`, `backup` and `added`.
 Then it:
-1. Detects installed CLIs (with versions), Node.js/npm and package managers.
+1. Detects installed CLIs (with versions), Node.js/npm and package managers. With npm
+   it also asks `npm config get prefix` where `npm install -g` writes
+   (`<prefix>/lib/node_modules`, `<prefix>\node_modules` on Windows) and probes that
+   folder, or its nearest existing parent, by creating and removing a temporary file.
+   If it cannot write there, the report says so and npm recipes are skipped, with a
+   hint (nvm, or a user prefix), in favour of the CLI's next recipe.
 2. For each missing CLI prints the exact commands, their source and prerequisites,
    and asks `Install? [y/N]` (default No). `--dry-run` only prints the plan.
 3. Runs the chosen recipe without a shell (argv), user-level where possible, never
-   adds `sudo` itself; a recipe that needs elevation is shown, not run.
-4. For each CLI installed in this run, offers to start its login command
+   adds `sudo` itself; a recipe that needs elevation is shown, not run. After a
+   recipe succeeds and the executable is on PATH, runs the CLI's version command;
+   if that fails, reports `installed, but it does not run: <reason>`.
+4. For each CLI installed in this run that runs, offers to start its login command
    interactively; never enters credentials. CLIs that were already installed are
    assumed to be logged in and are not asked about.
 5. Runs a non-deep `muster check` on the agent providers it added to the config.

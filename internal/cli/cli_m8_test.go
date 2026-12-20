@@ -447,7 +447,10 @@ func TestSetupDryRunPrintsPlanWithoutRunning(t *testing.T) {
 	}
 	ran := false
 	d.runCmd = func(ctx context.Context, argv []string, dir string) ([]byte, error) {
-		ran = true
+		// Asking npm where it installs is read-only detection, allowed in a dry run.
+		if strings.Join(argv, " ") != "npm config get prefix" {
+			ran = true
+		}
 		return []byte(""), nil
 	}
 	d.runInteractive = func(ctx context.Context, argv []string, dir string, stdin io.Reader, stdout, stderr io.Writer) error {
