@@ -112,6 +112,33 @@ and the user's approval.
 Log in by running `copilot` and then `/login`. It requires an active GitHub Copilot
 subscription and is `paid`, so automatic selection needs the user's approval.
 
+### Google Antigravity CLI
+
+```json
+{
+  "id": "agy",
+  "kind": "agent",
+  "description": "Google Antigravity CLI",
+  "capabilities": ["code", "review", "docs", "text"],
+  "strength": 3,
+  "order": 50,
+  "cost": "free",
+  "data_policy": "trains",
+  "command": ["agy", "--dangerously-skip-permissions", "-p", "{prompt}"]
+}
+```
+
+Homebrew's suggested replacement for its disabled `gemini-cli` formula; a different CLI
+from Gemini CLI. Install it on macOS with `brew install --cask antigravity-cli`; on Linux
+and Windows use the official installer from the
+[Antigravity CLI docs](https://www.antigravity.google/docs/cli-overview). Log in with
+`agy login`. For individual accounts, free and paid, Google uses prompts, code context
+and responses to improve its products and models while Enable Telemetry is on (the
+default; see the [Antigravity terms](https://antigravity.google/terms)), so
+`data_policy` is `trains` and automatic selection needs `--allow-training` and the
+user's approval. Without `--model` it uses the CLI's default model; add
+`"--model", "{model}"` and a `model` to pick one (`agy models` lists them).
+
 ## API providers
 
 API providers speak the OpenAI-compatible `/chat/completions` protocol (with SSE

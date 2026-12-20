@@ -19,13 +19,14 @@ const (
 	configModeAsk       = ""
 	configModeMerge     = "merge"
 	configModeOverwrite = "overwrite"
+	configModeSkip      = "skip"
 )
 
 // setupConfigResult reports what setup did to the user providers.json.
 type setupConfigResult struct {
 	Path string `json:"path"`
-	// Action is created, merged, unchanged or overwritten; with --dry-run,
-	// would-create or would-ask.
+	// Action is created, merged, unchanged, overwritten or skipped; with
+	// --dry-run, would-create, would-ask or skipped.
 	Action string   `json:"action"`
 	Backup string   `json:"backup,omitempty"`
 	Added  []string `json:"added,omitempty"`
@@ -34,8 +35,8 @@ type setupConfigResult struct {
 // setupConfig writes the built-in catalog to path. When path exists it merges
 // (adds the built-in providers whose id the file lacks, leaving everything
 // else byte-for-byte as parsed) or overwrites it after renaming the old file
-// to a timestamped backup. mode configModeAsk asks on prompt/stdin; an empty
-// answer merges.
+// to a timestamped backup, or skips it and leaves the file as it is. mode
+// configModeAsk asks on prompt/stdin; an empty answer merges.
 func setupConfig(path, mode string, dryRun bool, now time.Time, stdin io.Reader, prompt io.Writer) (setupConfigResult, error) {
 	builtin, err := builtinCatalog()
 	if err != nil {
@@ -53,6 +54,9 @@ func setupConfig(path, mode string, dryRun bool, now time.Time, stdin io.Reader,
 	if err != nil {
 		return setupConfigResult{}, fmt.Errorf("reading config %s: %w", path, err)
 	}
+	if mode == configModeSkip {
+		return setupConfigResult{Path: path, Action: "skipped"}, nil
+	}
 	merged, added, err := mergeProviders(raw, builtin.Providers)
 	if err != nil {
 		return setupConfigResult{}, fmt.Errorf("reading config %s: %w", path, err)
@@ -66,6 +70,9 @@ func setupConfig(path, mode string, dryRun bool, now time.Time, stdin io.Reader,
 		if err != nil {
 			return setupConfigResult{}, err
 		}
+	}
+	if mode == configModeSkip {
+		return setupConfigResult{Path: path, Action: "skipped"}, nil
 	}
 	if mode == configModeOverwrite {
 		if _, err := os.Lstat(backup); err == nil {
@@ -93,7 +100,8 @@ func askConfigMode(stdin io.Reader, w io.Writer, path, backup string, missing in
 	fmt.Fprintf(w, "%s already exists.\n", path)
 	fmt.Fprintf(w, "  m  merge: add the %s it lacks and keep the rest as it is\n", builtinCount(missing))
 	fmt.Fprintf(w, "  o  overwrite: replace it with the built-in catalog, keeping the old file as %s\n", backup)
-	fmt.Fprint(w, "Merge or overwrite? [M/o] ")
+	fmt.Fprintln(w, "  s  skip: leave it as it is")
+	fmt.Fprint(w, "Merge, overwrite or skip? [M/o/s] ")
 	line, err := bufio.NewReader(stdin).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
@@ -104,10 +112,12 @@ func askConfigMode(stdin io.Reader, w io.Writer, path, backup string, missing in
 	switch strings.ToLower(strings.TrimSpace(line)) {
 	case "o", "overwrite":
 		return configModeOverwrite, nil
+	case "s", "skip":
+		return configModeSkip, nil
 	case "", "m", "merge":
 		return configModeMerge, nil
 	default:
-		fmt.Fprintln(w, "Not m or o; merging, which changes nothing you have.")
+		fmt.Fprintln(w, "Not m, o or s; merging, which changes nothing you have.")
 		return configModeMerge, nil
 	}
 }

@@ -1,7 +1,7 @@
 # muster
 
 muster is a host/user-level pool of AI providers — agent CLIs (such as OpenCode, Codex,
-Gemini CLI and Copilot CLI) and plain OpenAI-compatible HTTP APIs — that any
+Gemini CLI, Copilot CLI and Antigravity CLI) and plain OpenAI-compatible HTTP APIs — that any
 orchestrating agent or human can delegate subtasks to. It gathers the providers
 available to a user on a host, reports which of them can be used right now, and runs a
 job on one of them.
@@ -70,9 +70,10 @@ COMMAND` or `muster COMMAND --help` lists a command's flags.
    detect installed agent CLIs and package managers, offer install recipes (asking
    `Install? [y/N]`, default No) and each new CLI's login command. If `providers.json`
    already exists, setup asks whether to **merge** the built-in catalog into it (add
-   the providers it lacks, keep everything else; the default) or **overwrite** it (the
-   old file is kept as `providers.json.bak-<time>`); `--merge` or `--overwrite` answers
-   in advance, `--dry-run` only reports what it would do.
+   the providers it lacks, keep everything else; the default), **overwrite** it (the
+   old file is kept as `providers.json.bak-<time>`) or **skip** it (leave it as it is);
+   `--merge`, `--overwrite` or `--skip-config` answers in advance, `--dry-run` only
+   reports what it would do.
 2. Edit your `providers.json` to match the providers you have (see
    [Configuration](#configuration)). `muster paths` prints the exact locations.
 3. Store an API key if a provider needs one: `muster secret set openrouter`
@@ -147,7 +148,7 @@ user over host. Unknown JSON fields produce a warning, not an error.
 
 `muster setup` writes a built-in catalog to your user `providers.json`:
 
-- the agent CLIs muster knows (`opencode-iceman`, `codex`, `gemini-cli`, `copilot`);
+- the agent CLIs muster knows (`opencode-iceman`, `codex`, `gemini-cli`, `copilot`, `agy`);
 - about 60 OpenAI-compatible API providers generated from the
   [awesome-free-ai](https://github.com/KhairallahA/awesome-free-ai) list of free AI services,
   plus a few muster adds itself (OrcaRouter). The awesome-free-ai data is MIT-licensed;

@@ -1,7 +1,7 @@
 # muster: design
 
 muster gathers the AI providers available to a user on a host (agent CLIs such as
-OpenCode, Codex, Gemini CLI or Copilot CLI, and plain OpenAI-compatible HTTP APIs)
+OpenCode, Codex, Gemini CLI, Copilot CLI or Antigravity CLI, and plain OpenAI-compatible HTTP APIs)
 into one pool, reports which of them can be used right now, and runs a job on one
 of them. An orchestrating agent (for example a CodeProbe "Enhancer") splits a task
 into subtasks and hands each one to `muster run`.
@@ -406,7 +406,7 @@ candidates limited, 5 provider failed, 6 conflict on take, 1 other.
   agent jobs whose changes are not taken, and jobs whose job.json cannot be read.
 - `muster secret set NAME`, `muster secret where NAME` (where it was found, never the
   value).
-- `muster setup [--dry-run] [--merge | --overwrite] [--yes-all | --only a,b | --none]` — see Setup.
+- `muster setup [--dry-run] [--merge | --overwrite | --skip-config] [--yes-all | --only a,b | --none]` — see Setup.
 
 ## Setup (internal/catalog, internal/setup)
 
@@ -421,8 +421,10 @@ without the parts it could not read). Then it writes the built-in catalog,
 `builtinCatalog()` = the agent templates of `catalog.All()` followed by
 `config.Example()`, to the user `providers.json` (`internal/cli/setup_config.go`):
 - no file: writes the catalog (action `created`);
-- a file: asks `Merge or overwrite? [M/o]` (empty or unrecognised answer merges;
-  `--merge` / `--overwrite` answer in advance). Merge works on the raw JSON: it appends
+- a file: asks `Merge, overwrite or skip? [M/o/s]` (empty or unrecognised answer
+  merges; `--merge` / `--overwrite` / `--skip-config` answer in advance, and are
+  mutually exclusive). Skip leaves the file as it is (`skipped`, also with
+  `--dry-run`); setup then goes on with detection and installs. Merge works on the raw JSON: it appends
   the built-in providers whose id is not in the file's `providers` array (a
   `{"id", "remove": true}` entry counts as present) and keeps every other byte of
   meaning, unknown fields and `secrets` included; top-level keys come out sorted

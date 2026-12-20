@@ -49,7 +49,7 @@ func TestSetupWithoutConfigWritesCatalog(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit=%d out=%q err=%q", code, out, errOut)
 	}
-	if !strings.Contains(out, "wrote "+path+": the built-in catalog") || strings.Contains(out, "Merge or overwrite?") {
+	if !strings.Contains(out, "wrote "+path+": the built-in catalog") || strings.Contains(out, "Merge, overwrite or skip?") {
 		t.Fatalf("out=%q", out)
 	}
 	if got, want := strings.Join(fileIDs(t, path), ","), strings.Join(builtinIDs(t), ","); got != want {
@@ -88,7 +88,7 @@ func TestSetupMergeKeepsUserEntries(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit=%d out=%q err=%q", code, out, errOut)
 	}
-	if !strings.Contains(out, path+" already exists.") || !strings.Contains(out, "Merge or overwrite? [M/o]") {
+	if !strings.Contains(out, path+" already exists.") || !strings.Contains(out, "Merge, overwrite or skip? [M/o/s]") {
 		t.Fatalf("no question: out=%q", out)
 	}
 	b, err := os.ReadFile(path)
@@ -134,7 +134,7 @@ func TestSetupMergeKeepsUserEntries(t *testing.T) {
 
 	// Merging again adds nothing and leaves the file as it is.
 	code, out, _ = runCLI(t, "--config-dir", configDir, "--state-dir", stateDir, "setup", "--none", "--merge")
-	if code != exitOK || !strings.Contains(out, "already has every built-in provider") || strings.Contains(out, "Merge or overwrite?") {
+	if code != exitOK || !strings.Contains(out, "already has every built-in provider") || strings.Contains(out, "Merge, overwrite or skip?") {
 		t.Fatalf("second merge: exit=%d out=%q", code, out)
 	}
 	if after, _ := os.ReadFile(path); string(after) != string(b) {
@@ -191,7 +191,7 @@ func TestSetupConfigDryRunAndFlags(t *testing.T) {
 
 	writeUserConfig(t, path)
 	code, out, _ = runCLI(t, append(base, "--dry-run")...)
-	if code != exitOK || !strings.Contains(out, "setup would ask whether to merge") || strings.Contains(out, "Merge or overwrite?") {
+	if code != exitOK || !strings.Contains(out, "setup would ask whether to merge") || strings.Contains(out, "Merge, overwrite or skip?") {
 		t.Fatalf("dry run, config: exit=%d out=%q", code, out)
 	}
 	if b, _ := os.ReadFile(path); string(b) != userConfig {
@@ -204,8 +204,99 @@ func TestSetupConfigDryRunAndFlags(t *testing.T) {
 
 	// An unknown answer merges.
 	code, out, _ = runCLIWithInput(t, "x\n", base...)
-	if code != exitOK || !strings.Contains(out, "Not m or o; merging") {
+	if code != exitOK || !strings.Contains(out, "Not m, o or s; merging") {
 		t.Fatalf("unknown answer: exit=%d out=%q", code, out)
+	}
+}
+
+func TestSetupSkipLeavesConfig(t *testing.T) {
+	tests := []struct {
+		name       string
+		input      string
+		flags      []string
+		haveConfig bool
+		wantOut    []string
+		wantNotOut []string
+		wantFile   string // "user" = unchanged user config, "builtin" = built-in catalog
+	}{
+		{
+			name: "answer s", input: "s\n", haveConfig: true,
+			wantOut:  []string{"Merge, overwrite or skip? [M/o/s]", "  s  skip: leave it as it is", "left %s as it is"},
+			wantFile: "user",
+		},
+		{
+			name: "answer skip", input: "skip\n", haveConfig: true,
+			wantOut:  []string{"left %s as it is"},
+			wantFile: "user",
+		},
+		{
+			name: "flag skips without asking", flags: []string{"--skip-config"}, haveConfig: true,
+			wantOut:    []string{"left %s as it is"},
+			wantNotOut: []string{"Merge, overwrite or skip?"},
+			wantFile:   "user",
+		},
+		{
+			name: "flag with dry run", flags: []string{"--skip-config", "--dry-run"}, haveConfig: true,
+			wantOut:    []string{"left %s as it is"},
+			wantNotOut: []string{"Merge, overwrite or skip?", "would ask"},
+			wantFile:   "user",
+		},
+		{
+			name: "flag without a config still creates it", flags: []string{"--skip-config"},
+			wantOut:  []string{"wrote %s: the built-in catalog"},
+			wantFile: "builtin",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			configDir, stateDir, path := setupTestDirs(t)
+			if tt.haveConfig {
+				writeUserConfig(t, path)
+			}
+			args := append([]string{"--config-dir", configDir, "--state-dir", stateDir, "setup", "--none"}, tt.flags...)
+			code, out, errOut := runCLIWithInput(t, tt.input, args...)
+			if code != exitOK {
+				t.Fatalf("exit=%d out=%q err=%q", code, out, errOut)
+			}
+			for _, w := range tt.wantOut {
+				if w = strings.ReplaceAll(w, "%s", path); !strings.Contains(out, w) {
+					t.Fatalf("out lacks %q: %q", w, out)
+				}
+			}
+			for _, w := range tt.wantNotOut {
+				if strings.Contains(out, w) {
+					t.Fatalf("out has %q: %q", w, out)
+				}
+			}
+			switch tt.wantFile {
+			case "user":
+				if b, _ := os.ReadFile(path); string(b) != userConfig {
+					t.Fatalf("config changed:\n%s", b)
+				}
+				if m, _ := filepath.Glob(path + ".bak-*"); len(m) != 0 {
+					t.Fatalf("backup made: %v", m)
+				}
+			case "builtin":
+				if got, want := strings.Join(fileIDs(t, path), ","), strings.Join(builtinIDs(t), ","); got != want {
+					t.Fatalf("ids = %s, want %s", got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestSetupConfigFlagsExclusive(t *testing.T) {
+	for _, flags := range [][]string{
+		{"--merge", "--overwrite"},
+		{"--merge", "--skip-config"},
+		{"--overwrite", "--skip-config"},
+		{"--merge", "--overwrite", "--skip-config"},
+	} {
+		configDir, stateDir, _ := setupTestDirs(t)
+		args := append([]string{"--config-dir", configDir, "--state-dir", stateDir, "setup", "--none"}, flags...)
+		if code, _, errOut := runCLI(t, args...); code != exitUsage || !strings.Contains(errOut, "--merge, --overwrite and --skip-config are mutually exclusive") {
+			t.Fatalf("%v: exit=%d err=%q", flags, code, errOut)
+		}
 	}
 }
 
@@ -225,7 +316,7 @@ func TestSetupJSONKeepsStdoutJSON(t *testing.T) {
 	if res.Config.Action != "merged" || res.Config.Path != path {
 		t.Fatalf("config=%+v", res.Config)
 	}
-	if !strings.Contains(errOut, "Merge or overwrite?") {
+	if !strings.Contains(errOut, "Merge, overwrite or skip?") {
 		t.Fatalf("question not on stderr: %q", errOut)
 	}
 }

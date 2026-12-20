@@ -116,7 +116,7 @@ func TestSetupAndList(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("second setup exit=%d stderr=%s", code, errOut)
 	}
-	if !strings.Contains(out, "Merge or overwrite?") || !strings.Contains(out, "already has every built-in provider") {
+	if !strings.Contains(out, "Merge, overwrite or skip?") || !strings.Contains(out, "already has every built-in provider") {
 		t.Fatalf("second setup out=%q", out)
 	}
 

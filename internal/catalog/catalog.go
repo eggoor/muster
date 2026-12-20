@@ -149,8 +149,8 @@ var entries = []CLI{
 				Manager: "npm",
 				Argv:    []string{"npm", "install", "-g", "@google/gemini-cli"},
 				Source:  "https://www.geminicli.com/docs/get-started/installation",
-				Checked: "2026-12-19",
-				Note:    "the Homebrew formula gemini-cli is deprecated (https://formulae.brew.sh/formula/gemini-cli)",
+				Checked: "2026-12-20",
+				Note:    "Homebrew disabled its gemini-cli formula on 2026-12-18 and suggests antigravity-cli instead, a different CLI (catalog id agy)",
 			},
 		},
 		Template: config.Provider{
@@ -211,6 +211,37 @@ var entries = []CLI{
 			Cost:         "paid",
 			DataPolicy:   "unknown",
 			Command:      []string{"copilot", "--allow-all-tools", "-p", "{prompt}"},
+		},
+	},
+	{
+		ID:          "agy",
+		Name:        "Google Antigravity CLI",
+		Executable:  "agy",
+		VersionArgs: []string{"agy", "--version"},
+		LoginArgs:   []string{"agy", "login"},
+		DocsURL:     "https://www.antigravity.google/docs/cli-overview",
+		DataPolicyNote: "For individual accounts, free and paid, Google uses prompts, code context and responses " +
+			"to improve its products and models while Enable Telemetry is on (the default); see https://antigravity.google/terms.",
+		Note: "on Linux and Windows use the official installer from the docs; muster does not run piped install scripts",
+		Recipes: []Recipe{
+			{
+				OS:      []string{"darwin"},
+				Manager: "brew",
+				Argv:    []string{"brew", "install", "--cask", "antigravity-cli"},
+				Source:  "https://formulae.brew.sh/cask/antigravity-cli",
+				Checked: "2026-12-20",
+			},
+		},
+		Template: config.Provider{
+			ID:           "agy",
+			Kind:         "agent",
+			Description:  "Google Antigravity CLI",
+			Capabilities: []string{"code", "review", "docs", "text"},
+			Strength:     3,
+			Order:        50,
+			Cost:         "free",
+			DataPolicy:   "trains",
+			Command:      []string{"agy", "--dangerously-skip-permissions", "-p", "{prompt}"},
 		},
 	},
 }

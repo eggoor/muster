@@ -140,30 +140,34 @@ func runSetup(args []string, g globalOptions, d deps, stdin io.Reader, stdout, s
 	fs.BoolVar(&yesAll, "yes-all", false, "answer yes to install prompts")
 	fs.StringVar(&only, "only", "", "consider only these agent CLI `IDS`, comma-separated")
 	fs.BoolVar(&none, "none", false, "install nothing")
-	var merge, overwrite bool
+	var merge, overwrite, skipConfig bool
 	fs.BoolVar(&merge, "merge", false, "merge the built-in catalog into an existing config without asking")
 	fs.BoolVar(&overwrite, "overwrite", false, "replace an existing config with the built-in catalog without asking (keeps a backup)")
+	fs.BoolVar(&skipConfig, "skip-config", false, "leave an existing config as it is without asking")
 	if err := parseFlags(fs, args); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitUsage
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintln(stderr, "usage: muster setup [--dry-run] [--merge | --overwrite] [--yes-all | --only a,b | --none]")
+		fmt.Fprintln(stderr, "usage: muster setup [--dry-run] [--merge | --overwrite | --skip-config] [--yes-all | --only a,b | --none]")
 		return exitUsage
 	}
 	if yesAll && none {
 		fmt.Fprintln(stderr, "setup: --yes-all and --none are mutually exclusive")
 		return exitUsage
 	}
-	if merge && overwrite {
-		fmt.Fprintln(stderr, "setup: --merge and --overwrite are mutually exclusive")
+	if b2i(merge)+b2i(overwrite)+b2i(skipConfig) > 1 {
+		fmt.Fprintln(stderr, "setup: --merge, --overwrite and --skip-config are mutually exclusive")
 		return exitUsage
 	}
 	configMode := configModeAsk
-	if merge {
+	switch {
+	case merge:
 		configMode = configModeMerge
-	} else if overwrite {
+	case overwrite:
 		configMode = configModeOverwrite
+	case skipConfig:
+		configMode = configModeSkip
 	}
 	dirs, err := resolveDirs(g)
 	if err != nil {
@@ -360,7 +364,9 @@ func printSetupConfig(w io.Writer, r setupConfigResult) {
 	case "would-create":
 		fmt.Fprintf(w, "would write %s: %s\n", r.Path, catalogDesc(len(r.Added)))
 	case "would-ask":
-		fmt.Fprintf(w, "%s exists: setup would ask whether to merge the %s it lacks or overwrite it\n", r.Path, builtinCount(len(r.Added)))
+		fmt.Fprintf(w, "%s exists: setup would ask whether to merge the %s it lacks, overwrite it or skip it\n", r.Path, builtinCount(len(r.Added)))
+	case "skipped":
+		fmt.Fprintf(w, "left %s as it is\n", r.Path)
 	}
 }
 
@@ -399,4 +405,12 @@ func checkAddedAgents(d deps, dirs paths.Dirs, ids []string, w io.Writer) error 
 		fmt.Fprintln(tw, checkLine(item, false))
 	}
 	return tw.Flush()
+}
+
+// b2i returns 1 for true and 0 for false, for counting set flags.
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

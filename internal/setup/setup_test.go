@@ -356,6 +356,27 @@ func TestPlanRecipeChoice(t *testing.T) {
 			},
 		},
 		{
+			name:   "agy installs with brew on darwin",
+			goos:   "darwin",
+			report: baseReport,
+			sel:    Selection{Only: []string{"agy"}},
+			want: map[string][]string{
+				"agy": {"brew", "install", "--cask", "antigravity-cli"},
+			},
+		},
+		{
+			name:   "agy has no recipe on linux",
+			goos:   "linux",
+			report: baseReport,
+			sel:    Selection{Only: []string{"agy"}},
+			want: map[string][]string{
+				"agy": nil,
+			},
+			wantMsg: map[string]string{
+				"agy": "no install recipe for linux",
+			},
+		},
+		{
 			name:   "selection none returns nil",
 			goos:   "linux",
 			report: baseReport,

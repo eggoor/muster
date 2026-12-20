@@ -3,20 +3,21 @@ package catalog
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eggoor/muster/internal/config"
 )
 
 func TestAllAndGet(t *testing.T) {
 	all := All()
-	if len(all) != 4 {
-		t.Fatalf("len(All()) = %d, want 4", len(all))
+	if len(all) != 5 {
+		t.Fatalf("len(All()) = %d, want 5", len(all))
 	}
 	ids := make([]string, 0, len(all))
 	for _, c := range all {
 		ids = append(ids, c.ID)
 	}
-	want := []string{"opencode", "codex", "gemini", "copilot"}
+	want := []string{"opencode", "codex", "gemini", "copilot", "agy"}
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("ids = %v, want %v", ids, want)
 	}
@@ -69,8 +70,8 @@ func TestTemplatesValidateAndRecipesHaveSourceAndChecked(t *testing.T) {
 			if r.Source == "" || !strings.HasPrefix(r.Source, "https://") {
 				t.Errorf("%s recipe[%d]: missing/invalid source %q", c.ID, i, r.Source)
 			}
-			if r.Checked != "2026-12-19" {
-				t.Errorf("%s recipe[%d]: checked = %q, want 2026-12-19", c.ID, i, r.Checked)
+			if _, err := time.Parse("2006-01-02", r.Checked); err != nil {
+				t.Errorf("%s recipe[%d]: checked = %q, want a YYYY-MM-DD date", c.ID, i, r.Checked)
 			}
 			for _, osname := range r.OS {
 				switch osname {
@@ -139,6 +140,23 @@ func TestSpecificEntries(t *testing.T) {
 	}
 	if len(cop.Requires) != 1 || cop.Requires[0].MinVersion != "22" {
 		t.Fatalf("copilot requires: %+v", cop.Requires)
+	}
+
+	agy, ok := Get("agy")
+	if !ok {
+		t.Fatal("missing agy")
+	}
+	if agy.Template.DataPolicy != "trains" || agy.Template.Cost != "free" || agy.DataPolicyNote == "" {
+		t.Fatalf("agy policy: cost %q data %q note %q", agy.Template.Cost, agy.Template.DataPolicy, agy.DataPolicyNote)
+	}
+	if strings.Join(agy.LoginArgs, " ") != "agy login" {
+		t.Fatalf("agy login args = %v", agy.LoginArgs)
+	}
+	if got := strings.Join(agy.Template.Command, " "); got != "agy --dangerously-skip-permissions -p {prompt}" {
+		t.Fatalf("agy command = %q", got)
+	}
+	if len(agy.Recipes) != 1 || strings.Join(agy.Recipes[0].Argv, " ") != "brew install --cask antigravity-cli" {
+		t.Fatalf("agy recipes = %+v", agy.Recipes)
 	}
 
 	cod, _ := Get("codex")
