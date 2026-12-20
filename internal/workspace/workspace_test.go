@@ -91,7 +91,12 @@ func TestCreateChangesTakeRoundTrip(t *testing.T) {
 		t.Errorf("base files = %d, want 4", len(raw.Files))
 	}
 	keepInfo := raw.Files["keep.txt"]
-	if keepInfo.Size != int64(len("keep\n")) || keepInfo.SHA256 == "" || keepInfo.Mode != 0o644 {
+	// Windows does not keep Unix permission bits; a writable file reports 0666.
+	wantMode := uint32(0o644)
+	if runtime.GOOS == "windows" {
+		wantMode = 0o666
+	}
+	if keepInfo.Size != int64(len("keep\n")) || keepInfo.SHA256 == "" || keepInfo.Mode != wantMode {
 		t.Errorf("keep base = %+v", keepInfo)
 	}
 

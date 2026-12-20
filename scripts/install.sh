@@ -207,6 +207,8 @@ printf 'Installed muster to %s/muster\n' "$install_dir"
 case ":${PATH:-}:" in
 *":$install_dir:"*) ;;
 *)
+	# $PATH is printed literally, for the user to paste into their shell profile.
+	# shellcheck disable=SC2016
 	printf 'Add %s to your PATH, for example:\n  export PATH="%s:$PATH"\n' "$install_dir" "$install_dir"
 	;;
 esac
@@ -214,7 +216,7 @@ esac
 if [ "$no_setup" -eq 0 ] && [ -t 0 ]; then
 	printf 'Run "muster setup" now? [y/N] '
 	answer=""
-	if read answer; then
+	if read -r answer; then
 		:
 	fi
 	case "$answer" in

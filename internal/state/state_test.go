@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,7 +29,8 @@ func TestOpenCreatesDir(t *testing.T) {
 	if !info.IsDir() {
 		t.Fatalf("not a dir: %v", info.Mode())
 	}
-	if perm := info.Mode().Perm(); perm != 0o700 {
+	// Windows does not keep Unix permission bits; it reports 0777 for a directory.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != 0o700 {
 		t.Fatalf("dir perm = %o, want 700", perm)
 	}
 }
