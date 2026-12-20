@@ -1,0 +1,186 @@
+package cli
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/eggoor/muster/internal/config"
+)
+
+// How setup treats an existing user providers.json.
+const (
+	configModeAsk       = ""
+	configModeMerge     = "merge"
+	configModeOverwrite = "overwrite"
+)
+
+// setupConfigResult reports what setup did to the user providers.json.
+type setupConfigResult struct {
+	Path string `json:"path"`
+	// Action is created, merged, unchanged or overwritten; with --dry-run,
+	// would-create or would-ask.
+	Action string   `json:"action"`
+	Backup string   `json:"backup,omitempty"`
+	Added  []string `json:"added,omitempty"`
+}
+
+// setupConfig writes the built-in catalog to path. When path exists it merges
+// (adds the built-in providers whose id the file lacks, leaving everything
+// else byte-for-byte as parsed) or overwrites it after renaming the old file
+// to a timestamped backup. mode configModeAsk asks on prompt/stdin; an empty
+// answer merges.
+func setupConfig(path, mode string, dryRun bool, now time.Time, stdin io.Reader, prompt io.Writer) (setupConfigResult, error) {
+	builtin, err := builtinCatalog()
+	if err != nil {
+		return setupConfigResult{}, err
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		res := setupConfigResult{Path: path, Action: "created", Added: providerIDs(builtin.Providers)}
+		if dryRun {
+			res.Action = "would-create"
+			return res, nil
+		}
+		return res, config.Save(path, builtin)
+	}
+	if err != nil {
+		return setupConfigResult{}, fmt.Errorf("reading config %s: %w", path, err)
+	}
+	merged, added, err := mergeProviders(raw, builtin.Providers)
+	if err != nil {
+		return setupConfigResult{}, fmt.Errorf("reading config %s: %w", path, err)
+	}
+	if dryRun {
+		return setupConfigResult{Path: path, Action: "would-ask", Added: added}, nil
+	}
+	backup := path + ".bak-" + now.Format("20060102-150405")
+	if mode == configModeAsk {
+		mode, err = askConfigMode(stdin, prompt, path, backup, len(added))
+		if err != nil {
+			return setupConfigResult{}, err
+		}
+	}
+	if mode == configModeOverwrite {
+		if _, err := os.Lstat(backup); err == nil {
+			return setupConfigResult{}, fmt.Errorf("backup %s already exists", backup)
+		}
+		if err := os.Rename(path, backup); err != nil {
+			return setupConfigResult{}, fmt.Errorf("saving backup: %w", err)
+		}
+		if err := config.Save(path, builtin); err != nil {
+			_ = os.Rename(backup, path)
+			return setupConfigResult{}, err
+		}
+		return setupConfigResult{Path: path, Action: "overwritten", Backup: backup, Added: providerIDs(builtin.Providers)}, nil
+	}
+	if len(added) == 0 {
+		return setupConfigResult{Path: path, Action: "unchanged"}, nil
+	}
+	if err := config.SaveBytes(path, merged); err != nil {
+		return setupConfigResult{}, err
+	}
+	return setupConfigResult{Path: path, Action: "merged", Added: added}, nil
+}
+
+func askConfigMode(stdin io.Reader, w io.Writer, path, backup string, missing int) (string, error) {
+	fmt.Fprintf(w, "%s already exists.\n", path)
+	fmt.Fprintf(w, "  m  merge: add the %s it lacks and keep the rest as it is\n", builtinCount(missing))
+	fmt.Fprintf(w, "  o  overwrite: replace it with the built-in catalog, keeping the old file as %s\n", backup)
+	fmt.Fprint(w, "Merge or overwrite? [M/o] ")
+	line, err := bufio.NewReader(stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	if !strings.HasSuffix(line, "\n") {
+		fmt.Fprintln(w)
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "o", "overwrite":
+		return configModeOverwrite, nil
+	case "", "m", "merge":
+		return configModeMerge, nil
+	default:
+		fmt.Fprintln(w, "Not m or o; merging, which changes nothing you have.")
+		return configModeMerge, nil
+	}
+}
+
+// mergeProviders appends the providers whose id raw lacks to raw's providers
+// array. Entries already in raw, including {"id": ..., "remove": true}, and
+// every other field are kept as they are, unknown fields included.
+func mergeProviders(raw []byte, builtin []config.Provider) ([]byte, []string, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return nil, nil, err
+	}
+	if top == nil {
+		return nil, nil, errors.New("not a JSON object")
+	}
+	var list []json.RawMessage
+	if p, ok := top["providers"]; ok {
+		if err := json.Unmarshal(p, &list); err != nil {
+			return nil, nil, fmt.Errorf("providers: %w", err)
+		}
+	}
+	have := make(map[string]bool, len(list))
+	for _, r := range list {
+		var e struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(r, &e); err != nil {
+			return nil, nil, fmt.Errorf("providers: %w", err)
+		}
+		have[e.ID] = true
+	}
+	var added []string
+	for _, p := range builtin {
+		if have[p.ID] {
+			continue
+		}
+		b, err := json.Marshal(p)
+		if err != nil {
+			return nil, nil, err
+		}
+		list = append(list, b)
+		added = append(added, p.ID)
+	}
+	if len(added) == 0 {
+		return raw, nil, nil
+	}
+	b, err := json.Marshal(list)
+	if err != nil {
+		return nil, nil, err
+	}
+	top["providers"] = b
+	if _, ok := top["schema"]; !ok {
+		top["schema"] = json.RawMessage("1")
+	}
+	out, err := json.MarshalIndent(top, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(out, '\n'), added, nil
+}
+
+// builtinCount says "1 built-in provider" or "N built-in providers".
+func builtinCount(n int) string {
+	if n == 1 {
+		return "1 built-in provider"
+	}
+	return fmt.Sprintf("%d built-in providers", n)
+}
+
+func providerIDs(ps []config.Provider) []string {
+	ids := make([]string, 0, len(ps))
+	for _, p := range ps {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}

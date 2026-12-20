@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "providers": [
+    {
+      "id": "orcarouter",
+      "kind": "api",
+      "description": "OrcaRouter: DeepSeek V4.1 Flash, free (the orcarouter/free router has a separate, small quota)",
+      "capabilities": ["text", "review"],
+      "order": 200,
+      "cost": "free",
+      "data_policy": "unknown",
+      "api": {
+        "base_url": "https://api.orcarouter.ai/v1",
+        "model": "deepseek/deepseek-v4.1-flash-1214-free",
+        "secret": "orcarouter"
+      }
+    }
+  ]
+}
