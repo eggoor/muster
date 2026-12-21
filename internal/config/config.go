@@ -22,6 +22,7 @@ type Provider struct {
 	Strength       int               `json:"strength,omitempty"`
 	Order          int               `json:"order,omitempty"`
 	Cost           string            `json:"cost,omitempty"`
+	Tier           string            `json:"tier,omitempty"`
 	DataPolicy     string            `json:"data_policy,omitempty"`
 	Requires       []string          `json:"requires,omitempty"`
 	Command        []string          `json:"command,omitempty"`
@@ -42,6 +43,7 @@ type APISpec struct {
 	BaseURL         string   `json:"base_url,omitempty"`
 	Model           string   `json:"model,omitempty"`
 	Secret          string   `json:"secret,omitempty"`
+	KeysURL         string   `json:"keys_url,omitempty"`
 	MaxOutputTokens int      `json:"max_output_tokens,omitempty"`
 	Temperature     *float64 `json:"temperature,omitempty"`
 	System          string   `json:"system,omitempty"`

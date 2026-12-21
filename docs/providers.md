@@ -41,7 +41,8 @@ standard input. `requires` defaults to `[command[0]]`. `env` values of the form
   "order": 10,
   "cost": "free",
   "data_policy": "unknown",
-  "command": ["opencode", "run", "--standalone", "--auto", "-m", "{model}", "{prompt}"],
+  "command": ["opencode", "run", "--standalone", "--auto", "-m", "{model}", "-"],
+  "stdin": "prompt",
   "model": "opencode/iceman-free"
 }
 ```
@@ -62,7 +63,8 @@ Log in with `opencode auth login` or pass an API key via `env`, for example
   "order": 20,
   "cost": "paid",
   "data_policy": "unknown",
-  "command": ["codex", "exec", "-s", "workspace-write", "-m", "{model}", "{prompt}"],
+  "command": ["codex", "exec", "--skip-git-repo-check", "-s", "workspace-write", "-m", "{model}", "-"],
+  "stdin": "prompt",
   "model": "gpt-6-luna"
 }
 ```

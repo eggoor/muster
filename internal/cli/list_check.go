@@ -134,7 +134,8 @@ func checkLine(it checkItem, verbose bool) string {
 
 func runCheck(args []string, g globalOptions, d deps, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := newFlagSet("check", &g)
-	var deep, verbose bool
+	var all, deep, verbose bool
+	fs.BoolVar(&all, "all", false, "show all providers, including missing-secret lines")
 	fs.BoolVar(&deep, "deep", false, "test providers: a one-line chat, or a tiny job for agents you name")
 	fs.BoolVar(&verbose, "verbose", false, "show what was checked for providers that pass")
 	fs.BoolVar(&verbose, "v", false, "short for --verbose")
@@ -198,11 +199,20 @@ func runCheck(args []string, g globalOptions, d deps, stdin io.Reader, stdout, s
 		}
 		return exitOK
 	}
+	collapseMissing := len(ids) == 0 && !all
+	missingCount := 0
 	tw := newTable(stdout)
 	for _, it := range items {
+		if collapseMissing && it.Result == "missing-secret" {
+			missingCount++
+			continue
+		}
 		fmt.Fprintln(tw, checkLine(it, verbose))
 	}
 	_ = tw.Flush()
+	if missingCount > 0 {
+		fmt.Fprintf(stdout, "%d missing-secret provider(s) (run \"muster secret missing\" or \"muster check --all\")\n", missingCount)
+	}
 	if anyFail {
 		return exitError
 	}
@@ -314,7 +324,11 @@ func checkAPIProvider(ctx context.Context, d deps, sec secret.Store, store *stat
 	if p.API.Secret != "" {
 		v, err := sec.Get(p.API.Secret)
 		if err != nil {
-			return checkItem{ID: p.ID, Result: "missing-secret", Detail: fmt.Sprintf("secret %q: %v", p.API.Secret, err)}
+			detail := fmt.Sprintf("secret %q not set; run: muster secret set %s", p.API.Secret, p.API.Secret)
+			if p.API.KeysURL != "" {
+				detail += " (" + p.API.KeysURL + ")"
+			}
+			return checkItem{ID: p.ID, Result: "missing-secret", Detail: detail}
 		}
 		key = v
 		// show where, never value

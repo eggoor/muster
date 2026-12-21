@@ -404,8 +404,13 @@ candidates limited, 5 provider failed, 6 conflict on take, 1 other.
   taken, API jobs, agent jobs without a workspace or without changes, and running
   jobs older than 24 h. It keeps, and lists under `kept` with a reason, running jobs,
   agent jobs whose changes are not taken, and jobs whose job.json cannot be read.
-- `muster secret set NAME`, `muster secret where NAME` (where it was found, never the
-  value).
+- `muster secret set [--no-check] NAME` stores a key and, by default, verifies it with
+  `GET /models`; `muster secret where NAME` reports where a key was found, never its
+  value. `muster secret wizard [--free-only] [--tier TIER] [--no-browser] [--only IDS]` walks through
+  missing API keys with free providers first, optionally filters by catalog tier or IDs,
+  opens each configured `keys_url` on request, stores the pasted key, and verifies it.
+  Providers declined with `d` are excluded in later runs
+  using `secret-wizard-disabled.json` in the state directory.
 - `muster setup [--dry-run] [--merge | --overwrite | --skip-config] [--yes-all | --only a,b | --none]` — see Setup.
 
 ## Setup (internal/catalog, internal/setup)

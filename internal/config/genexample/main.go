@@ -57,6 +57,44 @@ var recommendedModels = map[string]string{
 	"google-ai-studio": "gemini-3.8-flash",
 }
 
+// recommendedKeyURLs maps provider ids to direct API-key creation pages.
+// These override awesome-free-ai's landing URL when present.
+var recommendedKeyURLs = map[string]string{
+	"openrouter":        "https://openrouter.ai/keys",
+	"groq":              "https://console.groq.com/keys",
+	"cerebras":          "https://cloud.cerebras.ai/",
+	"google-ai-studio":  "https://aistudio.google.com/apikey",
+	"nvidia-nim":        "https://build.nvidia.com/settings/api-keys",
+	"kilo-gateway":      "https://app.kilo.ai/profile",
+	"together":          "https://api.together.ai/settings/api-keys",
+	"cohere":            "https://dashboard.cohere.com/api-keys",
+	"openai":            "https://platform.openai.com/api-keys",
+	"siliconflow":       "https://cloud.siliconflow.cn/me/account/ak",
+	"siliconflow-trial": "https://cloud.siliconflow.com",
+	"novita":            "https://novita.ai/settings/key-management",
+	"requesty":          "https://app.requesty.ai",
+	"vercel-ai-gateway": "https://vercel.com",
+}
+
+// knownEnvVars maps secret names to their conventional environment variable name.
+var knownEnvVars = map[string]string{
+	"openrouter":        "OPENROUTER_API_KEY",
+	"groq":              "GROQ_API_KEY",
+	"cerebras":          "CEREBRAS_API_KEY",
+	"google-ai-studio":  "GEMINI_API_KEY",
+	"openai":            "OPENAI_API_KEY",
+	"cohere":            "COHERE_API_KEY",
+	"together":          "TOGETHER_API_KEY",
+	"nvidia-nim":        "NVIDIA_API_KEY",
+	"siliconflow":       "SILICONFLOW_API_KEY",
+	"novita":            "NOVITA_API_KEY",
+	"requesty":          "REQUESTY_API_KEY",
+	"vercel-ai-gateway": "AI_GATEWAY_API_KEY",
+	"nscale":            "NSCALE_API_KEY",
+	"zhipu":             "ZHIPU_API_KEY",
+	"bytez":             "BYTEZ_API_KEY",
+}
+
 type candidate struct {
 	p       awesomeProvider
 	baseURL string
@@ -75,11 +113,15 @@ func convert(ps []awesomeProvider, ms []awesomeModel) (config.File, []string) {
 			warnings = append(warnings, fmt.Sprintf("skipping provider with invalid id %q", p.ID))
 			continue
 		}
+		if !isHTTPURL(p.BaseURL) {
+			warnings = append(warnings, fmt.Sprintf("skipping provider %q: base_url %q is not an http(s) URL", p.ID, p.BaseURL))
+			continue
+		}
 		if strings.Contains(p.BaseURL, "{") || strings.Contains(p.BaseURL, "}") {
 			warnings = append(warnings, fmt.Sprintf("skipping provider %q: base_url %q needs an account-specific value", p.ID, p.BaseURL))
 			continue
 		}
-		candidates = append(candidates, candidate{p: p, baseURL: strings.TrimRight(p.BaseURL, "/"), index: len(candidates)})
+		candidates = append(candidates, candidate{p: p, baseURL: strings.TrimRight(strings.TrimSpace(p.BaseURL), "/"), index: len(candidates)})
 	}
 
 	// Group candidates by original id, preserving first-appearance order.
@@ -160,7 +202,21 @@ func convert(ps []awesomeProvider, ms []awesomeModel) (config.File, []string) {
 	}
 
 	sort.Slice(kept, func(i, j int) bool { return kept[i].ID < kept[j].ID })
-	return config.File{Schema: 1, Providers: kept}, warnings
+
+	var secrets map[string]config.SecretSpec
+	for _, p := range kept {
+		if p.API == nil || p.API.Secret == "" {
+			continue
+		}
+		if envVar, ok := knownEnvVars[p.API.Secret]; ok {
+			if secrets == nil {
+				secrets = make(map[string]config.SecretSpec)
+			}
+			secrets[p.API.Secret] = config.SecretSpec{Env: envVar}
+		}
+	}
+
+	return config.File{Schema: 1, Providers: kept, Secrets: secrets}, warnings
 }
 
 func tierRank(tier string) int {
@@ -198,6 +254,7 @@ func buildProvider(p awesomeProvider, id, baseURL string, ms []awesomeModel) (co
 
 	policy := dataPolicy(p.Free, p.Limits)
 	model := pickModel(p.ID, ms)
+	secret := secretFor(p, id)
 
 	return config.Provider{
 		ID:           id,
@@ -206,13 +263,36 @@ func buildProvider(p awesomeProvider, id, baseURL string, ms []awesomeModel) (co
 		Capabilities: []string{"text", "review"},
 		Order:        order,
 		Cost:         cost,
+		Tier:         p.Tier,
 		DataPolicy:   policy,
 		API: &config.APISpec{
 			BaseURL: baseURL,
 			Model:   model,
-			Secret:  secretFor(p, id),
+			Secret:  secret,
+			KeysURL: keysURLFor(p, id, secret),
 		},
 	}, warn
+}
+
+func isHTTPURL(raw string) bool {
+	s := strings.TrimSpace(raw)
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
+}
+
+func keysURLFor(p awesomeProvider, id, secret string) string {
+	if secret == "" {
+		return ""
+	}
+	if u, ok := recommendedKeyURLs[id]; ok {
+		return u
+	}
+	if u, ok := recommendedKeyURLs[p.ID]; ok {
+		return u
+	}
+	if u := strings.TrimSpace(p.URL); isHTTPURL(u) {
+		return u
+	}
+	return ""
 }
 
 // secretFor returns the secret name for a provider: its id, or "" when the

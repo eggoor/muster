@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -42,6 +43,16 @@ func setupConfig(path, mode string, dryRun bool, now time.Time, stdin io.Reader,
 	if err != nil {
 		return setupConfigResult{}, err
 	}
+	// builtinCatalog() in commands.go does not copy Example().Secrets; fill it
+	// here so both creation and merge include built-in secret metadata.
+	if len(builtin.Secrets) == 0 {
+		if exSecrets := config.Example().Secrets; len(exSecrets) > 0 {
+			builtin.Secrets = make(map[string]config.SecretSpec, len(exSecrets))
+			for k, v := range exSecrets {
+				builtin.Secrets[k] = v
+			}
+		}
+	}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		res := setupConfigResult{Path: path, Action: "created", Added: providerIDs(builtin.Providers)}
@@ -58,6 +69,10 @@ func setupConfig(path, mode string, dryRun bool, now time.Time, stdin io.Reader,
 		return setupConfigResult{Path: path, Action: "skipped"}, nil
 	}
 	merged, added, err := mergeProviders(raw, builtin.Providers)
+	if err != nil {
+		return setupConfigResult{}, fmt.Errorf("reading config %s: %w", path, err)
+	}
+	merged, addedSecrets, err := mergeSecrets(merged, builtin.Secrets)
 	if err != nil {
 		return setupConfigResult{}, fmt.Errorf("reading config %s: %w", path, err)
 	}
@@ -87,7 +102,7 @@ func setupConfig(path, mode string, dryRun bool, now time.Time, stdin io.Reader,
 		}
 		return setupConfigResult{Path: path, Action: "overwritten", Backup: backup, Added: providerIDs(builtin.Providers)}, nil
 	}
-	if len(added) == 0 {
+	if len(added) == 0 && len(addedSecrets) == 0 {
 		return setupConfigResult{Path: path, Action: "unchanged"}, nil
 	}
 	if err := config.SaveBytes(path, merged); err != nil {
@@ -169,6 +184,64 @@ func mergeProviders(raw []byte, builtin []config.Provider) ([]byte, []string, er
 		return nil, nil, err
 	}
 	top["providers"] = b
+	if _, ok := top["schema"]; !ok {
+		top["schema"] = json.RawMessage("1")
+	}
+	out, err := json.MarshalIndent(top, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(out, '\n'), added, nil
+}
+
+// mergeSecrets adds the built-in secret specs whose keys raw lacks to raw's
+// secrets object. Existing secret entries and every other field are kept as
+// they are, unknown fields included. Added keys are returned sorted.
+func mergeSecrets(raw []byte, builtin map[string]config.SecretSpec) ([]byte, []string, error) {
+	if len(builtin) == 0 {
+		return raw, nil, nil
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return nil, nil, err
+	}
+	if top == nil {
+		return nil, nil, errors.New("not a JSON object")
+	}
+	secrets := map[string]json.RawMessage{}
+	if s, ok := top["secrets"]; ok {
+		if err := json.Unmarshal(s, &secrets); err != nil {
+			return nil, nil, fmt.Errorf("secrets: %w", err)
+		}
+		if secrets == nil {
+			secrets = map[string]json.RawMessage{}
+		}
+	}
+	keys := make([]string, 0, len(builtin))
+	for k := range builtin {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var added []string
+	for _, k := range keys {
+		if _, exists := secrets[k]; exists {
+			continue
+		}
+		b, err := json.Marshal(builtin[k])
+		if err != nil {
+			return nil, nil, err
+		}
+		secrets[k] = b
+		added = append(added, k)
+	}
+	if len(added) == 0 {
+		return raw, nil, nil
+	}
+	b, err := json.Marshal(secrets)
+	if err != nil {
+		return nil, nil, err
+	}
+	top["secrets"] = b
 	if _, ok := top["schema"]; !ok {
 		top["schema"] = json.RawMessage("1")
 	}

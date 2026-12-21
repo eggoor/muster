@@ -492,3 +492,155 @@ func TestAddExtras(t *testing.T) {
 		t.Fatalf("warnings=%v", warnings)
 	}
 }
+
+func TestConvert_NonHTTPBaseURLSkipped(t *testing.T) {
+	tests := []struct {
+		name     string
+		baseURL  string
+		wantKeep bool
+		wantURL  string
+	}{
+		{name: "not published dropped", baseURL: "not published", wantKeep: false},
+		{name: "ftp scheme dropped", baseURL: "ftp://x.test/v1", wantKeep: false},
+		{name: "missing scheme dropped", baseURL: "api.example.com/v1", wantKeep: false},
+		{name: "http allowed", baseURL: "http://localhost:8080/v1/", wantKeep: true, wantURL: "http://localhost:8080/v1"},
+		{name: "https with surrounding whitespace trimmed", baseURL: "  https://x.test/v1/  ", wantKeep: true, wantURL: "https://x.test/v1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ps := []awesomeProvider{
+				{ID: "prov", Name: "Prov", Cat: "llm", Tier: "permanent", BaseURL: tt.baseURL, OpenAICompatible: true, Free: "free"},
+			}
+			got, warnings := convert(ps, nil)
+			if tt.wantKeep {
+				if len(warnings) != 0 {
+					t.Fatalf("unexpected warnings: %v", warnings)
+				}
+				if len(got.Providers) != 1 || got.Providers[0].API.BaseURL != tt.wantURL {
+					t.Fatalf("providers=%+v, want base_url %q", got.Providers, tt.wantURL)
+				}
+			} else {
+				if len(got.Providers) != 0 {
+					t.Fatalf("expected provider dropped, got %+v", got.Providers)
+				}
+				if len(warnings) != 1 || !strings.Contains(warnings[0], "prov") || !strings.Contains(warnings[0], "http(s)") {
+					t.Fatalf("warnings=%v, want warning naming prov and http(s)", warnings)
+				}
+			}
+		})
+	}
+}
+
+func TestConvert_KeysURL(t *testing.T) {
+	tests := []struct {
+		name string
+		ps   []awesomeProvider
+		want map[string]string
+	}{
+		{
+			name: "prefers recommendedKeyURLs over p.URL",
+			ps: []awesomeProvider{
+				{ID: "openrouter", Name: "OpenRouter", Cat: "llm", Tier: "permanent", URL: "https://example.com/landing", BaseURL: "https://openrouter.ai/api/v1", OpenAICompatible: true, Free: "free"},
+			},
+			want: map[string]string{"openrouter": recommendedKeyURLs["openrouter"]},
+		},
+		{
+			name: "uses suffixed id entry over base id for siliconflow-trial",
+			ps: []awesomeProvider{
+				{ID: "siliconflow", Name: "SiliconFlow CN", Cat: "llm", Tier: "permanent", URL: "https://siliconflow.cn", BaseURL: "https://api.siliconflow.cn/v1", OpenAICompatible: true, Free: "free"},
+				{ID: "siliconflow", Name: "SiliconFlow COM", Cat: "llm", Tier: "trial", URL: "https://siliconflow.com", BaseURL: "https://api.siliconflow.com/v1", OpenAICompatible: true, Free: "trial"},
+			},
+			want: map[string]string{
+				"siliconflow":       recommendedKeyURLs["siliconflow"],
+				"siliconflow-trial": recommendedKeyURLs["siliconflow-trial"],
+			},
+		},
+		{
+			name: "falls back to valid p.URL trimmed",
+			ps: []awesomeProvider{
+				{ID: "custom", Name: "Custom", Cat: "llm", Tier: "permanent", URL: "  https://custom.test/keys  ", BaseURL: "https://custom.test/v1", OpenAICompatible: true, Free: "free"},
+			},
+			want: map[string]string{"custom": "https://custom.test/keys"},
+		},
+		{
+			name: "ignores invalid p.URL",
+			ps: []awesomeProvider{
+				{ID: "custom-bad", Name: "Custom", Cat: "llm", Tier: "permanent", URL: "not a url", BaseURL: "https://custom.test/v1", OpenAICompatible: true, Free: "free"},
+				{ID: "custom-ftp", Name: "Custom", Cat: "llm", Tier: "permanent", URL: "ftp://custom.test/keys", BaseURL: "https://custom2.test/v1", OpenAICompatible: true, Free: "free"},
+			},
+			want: map[string]string{"custom-bad": "", "custom-ftp": ""},
+		},
+		{
+			name: "omits keys_url for keyless providers even with recommended or valid URL",
+			ps: []awesomeProvider{
+				{ID: "openrouter", Name: "OpenRouter", Cat: "llm", Tier: "permanent", URL: "https://openrouter.ai", BaseURL: "https://openrouter.ai/api/v1", OpenAICompatible: true, Free: "free, no api key"},
+				{ID: "anon", Name: "Anon", Cat: "llm", Tier: "permanent", URL: "https://anon.test", BaseURL: "https://anon.test/v1", OpenAICompatible: true, Free: "anonymous access"},
+			},
+			want: map[string]string{"openrouter": "", "anon": ""},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, _ := convert(tt.ps, nil)
+			if len(got.Providers) != len(tt.want) {
+				t.Fatalf("len(providers)=%d want %d: %+v", len(got.Providers), len(tt.want), got.Providers)
+			}
+			for _, p := range got.Providers {
+				wantURL := tt.want[p.ID]
+				if p.API.KeysURL != wantURL {
+					t.Errorf("%s: keys_url=%q want %q", p.ID, p.API.KeysURL, wantURL)
+				}
+			}
+		})
+	}
+}
+
+func TestConvert_Secrets(t *testing.T) {
+	tests := []struct {
+		name string
+		ps   []awesomeProvider
+		want map[string]config.SecretSpec
+	}{
+		{
+			name: "populates known env vars for kept keyed providers only",
+			ps: []awesomeProvider{
+				{ID: "openrouter", Name: "OpenRouter", Cat: "llm", Tier: "permanent", BaseURL: "https://openrouter.ai/api/v1", OpenAICompatible: true, Free: "free"},
+				{ID: "google-ai-studio", Name: "Google", Cat: "llm", Tier: "permanent", BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", OpenAICompatible: true, Free: "free"},
+				{ID: "groq", Name: "Groq Dropped", Cat: "llm", Tier: "permanent", BaseURL: "not published", OpenAICompatible: true, Free: "free"},
+				{ID: "cerebras", Name: "Cerebras Keyless", Cat: "llm", Tier: "permanent", BaseURL: "https://api.cerebras.ai/v1", OpenAICompatible: true, Free: "free, no key required"},
+				{ID: "unknown-prov", Name: "Unknown", Cat: "llm", Tier: "permanent", BaseURL: "https://unknown.test/v1", OpenAICompatible: true, Free: "free"},
+			},
+			want: map[string]config.SecretSpec{
+				"openrouter":       {Env: "OPENROUTER_API_KEY"},
+				"google-ai-studio": {Env: "GEMINI_API_KEY"},
+			},
+		},
+		{
+			name: "nil secrets when no emitted provider matches knownEnvVars",
+			ps: []awesomeProvider{
+				{ID: "unknown-prov", Name: "Unknown", Cat: "llm", Tier: "permanent", BaseURL: "https://unknown.test/v1", OpenAICompatible: true, Free: "free"},
+				{ID: "groq", Name: "Groq Keyless", Cat: "llm", Tier: "permanent", BaseURL: "https://api.groq.com/openai/v1", OpenAICompatible: true, Free: "no api key"},
+			},
+			want: nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, _ := convert(tt.ps, nil)
+			if tt.want == nil {
+				if got.Secrets != nil {
+					t.Fatalf("secrets=%+v, want nil", got.Secrets)
+				}
+				return
+			}
+			if len(got.Secrets) != len(tt.want) {
+				t.Fatalf("secrets=%+v, want %+v", got.Secrets, tt.want)
+			}
+			for k, wantSpec := range tt.want {
+				if gotSpec, ok := got.Secrets[k]; !ok || gotSpec != wantSpec {
+					t.Errorf("secrets[%q]=%+v (ok=%v), want %+v", k, gotSpec, ok, wantSpec)
+				}
+			}
+		})
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/eggoor/muster/internal/agent"
+	"github.com/eggoor/muster/internal/browser"
 	"github.com/eggoor/muster/internal/config"
 	"github.com/eggoor/muster/internal/secret"
 )
@@ -20,6 +21,7 @@ type deps struct {
 	runAgent       func(ctx context.Context, p config.Provider, workdir, briefPath, logPath string, secrets secret.Store, env []string) (agent.Result, error)
 	runCmd         func(ctx context.Context, argv []string, dir string) ([]byte, error)
 	runInteractive func(ctx context.Context, argv []string, dir string, stdin io.Reader, stdout, stderr io.Writer) error
+	openURL        func(string) error
 	httpClient     *http.Client
 }
 
@@ -31,6 +33,7 @@ func defaultDeps() deps {
 		runAgent:       agent.Run,
 		runCmd:         defaultRunCmd,
 		runInteractive: defaultRunInteractive,
+		openURL:        browser.Open,
 		httpClient:     &http.Client{},
 	}
 }

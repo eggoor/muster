@@ -103,23 +103,6 @@
       }
     },
     {
-      "id": "baidu-qianfan",
-      "kind": "api",
-      "description": "Baidu Qianfan: New users get 1 million free tokens each on 17 listed models (ERNIE, DeepSeek, Kimi-K2, Qwen3, bge)",
-      "capabilities": [
-        "text",
-        "review"
-      ],
-      "order": 400,
-      "cost": "paid",
-      "data_policy": "unknown",
-      "api": {
-        "base_url": "not published",
-        "model": "auto",
-        "secret": "baidu-qianfan"
-      }
-    },
-    {
       "id": "bazaarlink",
       "kind": "api",
       "description": "BazaarLink: 6 free models, no credit card required",
@@ -217,7 +200,8 @@
       "api": {
         "base_url": "https://api.cerebras.ai/v1",
         "model": "auto",
-        "secret": "cerebras"
+        "secret": "cerebras",
+        "keys_url": "https://cloud.cerebras.ai/"
       }
     },
     {
@@ -234,7 +218,8 @@
       "api": {
         "base_url": "https://api.cohere.ai/compatibility/v1",
         "model": "auto",
-        "secret": "cohere"
+        "secret": "cohere",
+        "keys_url": "https://dashboard.cohere.com/api-keys"
       }
     },
     {
@@ -302,7 +287,8 @@
       "api": {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "model": "gemini-3.8-flash",
-        "secret": "google-ai-studio"
+        "secret": "google-ai-studio",
+        "keys_url": "https://aistudio.google.com/apikey"
       }
     },
     {
@@ -319,7 +305,8 @@
       "api": {
         "base_url": "https://api.groq.com/openai/v1",
         "model": "openai/gpt-oss-120b",
-        "secret": "groq"
+        "secret": "groq",
+        "keys_url": "https://console.groq.com/keys"
       }
     },
     {
@@ -374,23 +361,6 @@
       }
     },
     {
-      "id": "infomaniak-ai-services",
-      "kind": "api",
-      "description": "Infomaniak AI Services: Get 1M free credits, then pay as you go",
-      "capabilities": [
-        "text",
-        "review"
-      ],
-      "order": 400,
-      "cost": "paid",
-      "data_policy": "unknown",
-      "api": {
-        "base_url": "not published",
-        "model": "auto",
-        "secret": "infomaniak-ai-services"
-      }
-    },
-    {
       "id": "kado",
       "kind": "api",
       "description": "Kado: Permanent $0 ad-funded LLM API (Managed Free), no paid tier",
@@ -421,7 +391,8 @@
       "api": {
         "base_url": "https://ai-gateway.kilo.ai/api/v1",
         "model": "kilo-auto/free",
-        "secret": "kilo-gateway"
+        "secret": "kilo-gateway",
+        "keys_url": "https://app.kilo.ai/profile"
       }
     },
     {
@@ -625,7 +596,8 @@
       "api": {
         "base_url": "https://api.novita.ai/openai",
         "model": "auto",
-        "secret": "novita"
+        "secret": "novita",
+        "keys_url": "https://novita.ai/settings/key-management"
       }
     },
     {
@@ -659,7 +631,8 @@
       "api": {
         "base_url": "https://integrate.api.nvidia.com/v1",
         "model": "qwen/qwen4-35b-a3b",
-        "secret": "nvidia-nim"
+        "secret": "nvidia-nim",
+        "keys_url": "https://build.nvidia.com/settings/api-keys"
       }
     },
     {
@@ -676,7 +649,8 @@
       "api": {
         "base_url": "https://api.openai.com/v1",
         "model": "auto",
-        "secret": "openai"
+        "secret": "openai",
+        "keys_url": "https://platform.openai.com/api-keys"
       }
     },
     {
@@ -693,7 +667,8 @@
       "api": {
         "base_url": "https://openrouter.ai/api/v1",
         "model": "openrouter/free",
-        "secret": "openrouter"
+        "secret": "openrouter",
+        "keys_url": "https://openrouter.ai/keys"
       }
     },
     {
@@ -811,7 +786,8 @@
       "api": {
         "base_url": "https://router.requesty.ai/v1",
         "model": "auto",
-        "secret": "requesty"
+        "secret": "requesty",
+        "keys_url": "https://app.requesty.ai"
       }
     },
     {
@@ -862,7 +838,8 @@
       "api": {
         "base_url": "https://api.siliconflow.cn/v1",
         "model": "auto",
-        "secret": "siliconflow"
+        "secret": "siliconflow",
+        "keys_url": "https://cloud.siliconflow.cn/me/account/ak"
       }
     },
     {
@@ -879,7 +856,8 @@
       "api": {
         "base_url": "https://api.siliconflow.com/v1",
         "model": "auto",
-        "secret": "siliconflow-trial"
+        "secret": "siliconflow-trial",
+        "keys_url": "https://cloud.siliconflow.com"
       }
     },
     {
@@ -947,7 +925,8 @@
       "api": {
         "base_url": "https://api.together.ai/v1",
         "model": "auto",
-        "secret": "together"
+        "secret": "together",
+        "keys_url": "https://api.together.ai/settings/api-keys"
       }
     },
     {
@@ -964,7 +943,8 @@
       "api": {
         "base_url": "https://ai-gateway.vercel.sh/v1",
         "model": "auto",
-        "secret": "vercel-ai-gateway"
+        "secret": "vercel-ai-gateway",
+        "keys_url": "https://vercel.com"
       }
     },
     {
@@ -1017,5 +997,52 @@
         "secret": "zro"
       }
     }
-  ]
+  ],
+  "secrets": {
+    "bytez": {
+      "env": "BYTEZ_API_KEY"
+    },
+    "cerebras": {
+      "env": "CEREBRAS_API_KEY"
+    },
+    "cohere": {
+      "env": "COHERE_API_KEY"
+    },
+    "google-ai-studio": {
+      "env": "GEMINI_API_KEY"
+    },
+    "groq": {
+      "env": "GROQ_API_KEY"
+    },
+    "novita": {
+      "env": "NOVITA_API_KEY"
+    },
+    "nscale": {
+      "env": "NSCALE_API_KEY"
+    },
+    "nvidia-nim": {
+      "env": "NVIDIA_API_KEY"
+    },
+    "openai": {
+      "env": "OPENAI_API_KEY"
+    },
+    "openrouter": {
+      "env": "OPENROUTER_API_KEY"
+    },
+    "requesty": {
+      "env": "REQUESTY_API_KEY"
+    },
+    "siliconflow": {
+      "env": "SILICONFLOW_API_KEY"
+    },
+    "together": {
+      "env": "TOGETHER_API_KEY"
+    },
+    "vercel-ai-gateway": {
+      "env": "AI_GATEWAY_API_KEY"
+    },
+    "zhipu": {
+      "env": "ZHIPU_API_KEY"
+    }
+  }
 }

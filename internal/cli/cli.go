@@ -47,10 +47,11 @@ func commandSpecs() []commandSpec {
 				"into or overwrite an existing one), detects agent CLIs, offers to install missing\n" +
 				"ones and to log in to the ones it installed.",
 			run: runSetup},
-		{name: "secret", summary: "Store an API key or show where one is found",
-			usage: "muster secret set NAME\n       muster secret where NAME",
+		{name: "secret", summary: "Store, import, or set up API keys",
+			usage: "muster secret set NAME\n       muster secret where NAME\n       muster secret missing\n       muster secret import ...\n       muster secret wizard [--free-only] [--tier TIER] [--no-browser] [--only IDS]",
 			about: "set reads the value without echo and stores it in the OS keychain (or muster's\n" +
-				"secrets folder). where says where a secret was found, never its value.",
+				"secrets folder). where says where a secret was found, never its value. wizard\n" +
+				"walks through missing API keys one provider at a time.",
 			run: runSecret},
 		{name: "list", summary: "List providers with cost, data policy and availability",
 			usage: "muster list [--all]", run: runList},

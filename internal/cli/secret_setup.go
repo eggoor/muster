@@ -1,24 +1,31 @@
 package cli
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
+	"time"
 
+	"github.com/eggoor/muster/internal/api"
 	"github.com/eggoor/muster/internal/catalog"
 	"github.com/eggoor/muster/internal/config"
 	"github.com/eggoor/muster/internal/paths"
 	"github.com/eggoor/muster/internal/secret"
 	"github.com/eggoor/muster/internal/setup"
+	"github.com/eggoor/muster/internal/version"
 )
 
 func runSecret(args []string, g globalOptions, d deps, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: muster secret <set|where> ...")
+		fmt.Fprintln(stderr, "usage: muster secret <set|where|missing|import|wizard> ...")
 		return exitUsage
 	}
 	sub := args[0]
@@ -28,20 +35,253 @@ func runSecret(args []string, g globalOptions, d deps, stdin io.Reader, stdout, 
 		return runSecretSet(rest, g, d, stdin, stdout, stderr)
 	case "where":
 		return runSecretWhere(rest, g, d, stdin, stdout, stderr)
+	case "missing":
+		return runSecretMissing(rest, g, d, stdin, stdout, stderr)
+	case "import":
+		return runSecretImport(rest, g, d, stdin, stdout, stderr)
+	case "wizard":
+		return runSecretWizard(rest, g, d, stdin, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown secret command: %s\n", sub)
 		return exitUsage
 	}
 }
 
+type wizardResult struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+func runSecretWizard(args []string, g globalOptions, d deps, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := newFlagSet("secret wizard", &g)
+	var freeOnly, noBrowser bool
+	var only, tier string
+	fs.BoolVar(&freeOnly, "free-only", false, "include only free providers")
+	fs.BoolVar(&noBrowser, "no-browser", false, "do not open provider key pages")
+	fs.StringVar(&only, "only", "", "include only these comma-separated provider IDs")
+	fs.StringVar(&tier, "tier", "", "include only providers in this catalog tier")
+	if err := parseFlags(fs, args); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "usage: muster secret wizard [--free-only] [--tier TIER] [--no-browser] [--only IDS]")
+		return exitUsage
+	}
+	if tier != "" && tier != "permanent" && tier != "renewable" && tier != "trial" {
+		fmt.Fprintln(stderr, "invalid --tier: must be permanent, renewable, or trial")
+		return exitUsage
+	}
+	dirs, err := resolveDirs(g)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
+	cat, ok := loadCatalog(dirs, stderr)
+	if !ok {
+		return exitError
+	}
+	sec := d.newSecret(cat.Secrets, dirs.UserConfig, os.Getenv)
+	allowed := map[string]bool{}
+	if strings.TrimSpace(only) != "" {
+		for _, id := range strings.Split(only, ",") {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				continue
+			}
+			if _, exists := cat.Get(id); !exists {
+				fmt.Fprintf(stderr, "unknown provider: %s\n", id)
+				return exitUsage
+			}
+			allowed[id] = true
+		}
+	}
+	disabledPath := filepath.Join(dirs.State, "secret-wizard-disabled.json")
+	disabled, err := readWizardDisabled(disabledPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "reading wizard exclusions: %v\n", err)
+		return exitError
+	}
+	providers := append([]config.Provider(nil), cat.Providers...)
+	sort.Slice(providers, func(i, j int) bool {
+		a, b := providers[i], providers[j]
+		if (a.Cost == "free") != (b.Cost == "free") {
+			return a.Cost == "free"
+		}
+		if a.Order != b.Order {
+			return a.Order < b.Order
+		}
+		if a.Strength != b.Strength {
+			return a.Strength > b.Strength
+		}
+		return a.ID < b.ID
+	})
+	reader := bufio.NewReader(stdin)
+	var results []wizardResult
+	for _, p := range providers {
+		if p.Kind != "api" || p.API == nil || p.API.Secret == "" || disabled[p.ID] {
+			continue
+		}
+		if len(allowed) > 0 && !allowed[p.ID] {
+			continue
+		}
+		if freeOnly && p.Cost != "free" {
+			continue
+		}
+		if tier != "" && providerTier(p) != tier {
+			continue
+		}
+		if _, err := sec.Get(p.API.Secret); err == nil {
+			continue
+		}
+		fmt.Fprintf(stderr, "\n%s — %s (%s/%s/order %d)\n", p.ID, p.Description, p.Cost, p.DataPolicy, p.Order)
+		if p.API.KeysURL != "" {
+			fmt.Fprintf(stderr, "key: %s\n", p.API.KeysURL)
+		}
+		choice := "p"
+		if !noBrowser {
+			fmt.Fprint(stderr, "[o]pen browser [p]aste key [s]kip [d]isable [q]uit: ")
+		} else {
+			fmt.Fprint(stderr, "[p]aste key [s]kip [d]isable [q]uit: ")
+		}
+		line, readErr := reader.ReadString('\n')
+		if readErr != nil && len(line) == 0 {
+			break
+		}
+		choice = strings.ToLower(strings.TrimSpace(line))
+		if choice == "q" {
+			results = append(results, wizardResult{ID: p.ID, Status: "quit"})
+			break
+		}
+		if choice == "s" || choice == "" {
+			results = append(results, wizardResult{ID: p.ID, Status: "skipped"})
+			continue
+		}
+		if choice == "d" {
+			disabled[p.ID] = true
+			if err := writeWizardDisabled(disabledPath, disabled); err != nil {
+				fmt.Fprintf(stderr, "saving wizard exclusion: %v\n", err)
+				return exitError
+			}
+			results = append(results, wizardResult{ID: p.ID, Status: "disabled"})
+			continue
+		}
+		if choice == "o" && !noBrowser {
+			if p.API.KeysURL == "" {
+				fmt.Fprintln(stderr, "no key URL is configured; paste the key when ready")
+			} else if err := d.openURL(p.API.KeysURL); err != nil {
+				fmt.Fprintf(stderr, "opening browser failed: %v\n", err)
+			}
+			fmt.Fprintln(stderr, "Paste the key, then press Enter:")
+		} else if choice != "p" {
+			fmt.Fprintln(stderr, "choose o, p, s, d, or q")
+			continue
+		}
+		var value []byte
+		if f, isFile := realStdin(stdin); isFile && isStdinTerminal(f) {
+			value, err = secret.ReadHidden(f, stderr, "Secret: ")
+		} else {
+			value, err = reader.ReadBytes('\n')
+			value = []byte(strings.TrimRight(string(value), "\r\n"))
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "could not read secret")
+			results = append(results, wizardResult{ID: p.ID, Status: "input-error"})
+			continue
+		}
+		if len(value) == 0 {
+			fmt.Fprintln(stderr, "empty key; skipped")
+			results = append(results, wizardResult{ID: p.ID, Status: "skipped"})
+			continue
+		}
+		secretValue := string(value)
+		if err := sec.Set(p.API.Secret, value); err != nil {
+			fmt.Fprintf(stderr, "storing secret %s failed\n", p.API.Secret)
+			results = append(results, wizardResult{ID: p.ID, Status: "store-error"})
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		client := api.New(p.API.BaseURL, secretValue, d.httpClient, "muster/"+version.Version)
+		_, verifyErr := client.Models(ctx)
+		cancel()
+		for i := range value {
+			value[i] = 0
+		}
+		if verifyErr != nil {
+			fmt.Fprintf(stderr, "%s: stored; verification failed (%s)\n", p.ID, shortVerifyError(verifyErr, secretValue))
+			results = append(results, wizardResult{ID: p.ID, Status: "verification-failed"})
+		} else {
+			fmt.Fprintf(stderr, "%s: stored and verified\n", p.ID)
+			results = append(results, wizardResult{ID: p.ID, Status: "verified"})
+		}
+	}
+	if g.JSON {
+		return writeJSON(stdout, stderr, results)
+	}
+	return exitOK
+}
+
+func providerTier(p config.Provider) string {
+	if strings.TrimSpace(p.Tier) != "" {
+		return strings.TrimSpace(p.Tier)
+	}
+	switch p.Order {
+	case 200:
+		return "permanent"
+	case 300:
+		return "renewable"
+	case 400:
+		return "trial"
+	default:
+		return ""
+	}
+}
+
+func readWizardDisabled(path string) (map[string]bool, error) {
+	out := map[string]bool{}
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	if err := json.Unmarshal(b, &ids); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
+func writeWizardDisabled(path string, disabled map[string]bool) error {
+	ids := make([]string, 0, len(disabled))
+	for id := range disabled {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	b, err := json.MarshalIndent(ids, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o600)
+}
+
 func runSecretSet(args []string, g globalOptions, d deps, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := newFlagSet("secret set", &g)
+	var noCheck bool
+	fs.BoolVar(&noCheck, "no-check", false, "skip verifying the key against the provider's /models endpoint")
 	if err := parseFlags(fs, args); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitUsage
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(stderr, "usage: muster secret set NAME")
+		fmt.Fprintln(stderr, "usage: muster secret set [--no-check] NAME")
 		return exitUsage
 	}
 	name := fs.Arg(0)
@@ -78,15 +318,354 @@ func runSecretSet(args []string, g globalOptions, d deps, stdin io.Reader, stdou
 		return exitError
 	}
 	where, _ := sec.Where(name)
+
+	var verified, verifyMsg string
+	if !noCheck {
+		if p, ok := findAPIProviderForSecret(cat, name); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			client := api.New(p.API.BaseURL, string(value), d.httpClient, "muster/"+version.Version)
+			_, verr := client.Models(ctx)
+			cancel()
+			if verr != nil {
+				verified = "error"
+				verifyMsg = fmt.Sprintf("verified: failed (%s)", shortVerifyError(verr, string(value)))
+			} else {
+				verified = "ok"
+				verifyMsg = "verified: ok"
+			}
+		}
+	}
+
 	if g.JSON {
-		return writeJSON(stdout, stderr, map[string]string{"name": name, "status": "set", "where": where})
+		res := struct {
+			Name     string `json:"name"`
+			Status   string `json:"status"`
+			Where    string `json:"where"`
+			Verified string `json:"verified,omitempty"`
+		}{
+			Name:     name,
+			Status:   "set",
+			Where:    where,
+			Verified: verified,
+		}
+		return writeJSON(stdout, stderr, res)
 	}
 	if where != "" {
 		fmt.Fprintf(stdout, "stored %s in %s\n", name, where)
 	} else {
 		fmt.Fprintf(stdout, "stored %s\n", name)
 	}
+	if verifyMsg != "" {
+		fmt.Fprintln(stdout, verifyMsg)
+	}
 	return exitOK
+}
+
+func findAPIProviderForSecret(cat config.Catalog, secretName string) (config.Provider, bool) {
+	for _, p := range cat.Providers {
+		if p.API != nil && p.API.Secret == secretName && p.API.BaseURL != "" {
+			return p, true
+		}
+	}
+	return config.Provider{}, false
+}
+
+// shortVerifyError formats a verification error without exposing secret values
+// or HTTP response bodies.
+func shortVerifyError(err error, secretVal string) string {
+	var he *api.HTTPError
+	if errors.As(err, &he) {
+		return fmt.Sprintf("HTTP %d", he.Status)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	msg := err.Error()
+	if secretVal != "" {
+		msg = strings.ReplaceAll(msg, secretVal, "<redacted>")
+	}
+	if i := strings.IndexAny(msg, "\r\n"); i >= 0 {
+		msg = msg[:i]
+	}
+	return msg
+}
+
+type missingSecretItem struct {
+	ID         string `json:"id"`
+	Secret     string `json:"secret"`
+	Cost       string `json:"cost"`
+	DataPolicy string `json:"data_policy"`
+	Order      int    `json:"order"`
+	Strength   int    `json:"strength"`
+	Env        string `json:"env,omitempty"`
+	KeysURL    string `json:"keys_url,omitempty"`
+}
+
+func runSecretMissing(args []string, g globalOptions, d deps, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := newFlagSet("secret missing", &g)
+	var cost string
+	var maxOrder int
+	fs.StringVar(&cost, "cost", "", "filter by cost (free or paid)")
+	fs.IntVar(&maxOrder, "order", -1, "include only providers with order <= `N`")
+	if err := parseFlags(fs, args); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "usage: muster secret missing [--cost free|paid] [--order N]")
+		return exitUsage
+	}
+	if cost != "" && cost != "free" && cost != "paid" {
+		fmt.Fprintf(stderr, "invalid --cost %q: must be free or paid\n", cost)
+		return exitUsage
+	}
+	dirs, err := resolveDirs(g)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
+	cat, ok := loadCatalog(dirs, stderr)
+	if !ok {
+		return exitError
+	}
+	sec := d.newSecret(cat.Secrets, dirs.UserConfig, os.Getenv)
+	items := make([]missingSecretItem, 0)
+	for _, p := range cat.Providers {
+		if p.API == nil || p.API.Secret == "" {
+			continue
+		}
+		if cost != "" && p.Cost != cost {
+			continue
+		}
+		if maxOrder >= 0 && p.Order > maxOrder {
+			continue
+		}
+		if _, err := sec.Get(p.API.Secret); err == nil {
+			continue
+		}
+		items = append(items, missingSecretItem{
+			ID:         p.ID,
+			Secret:     p.API.Secret,
+			Cost:       p.Cost,
+			DataPolicy: p.DataPolicy,
+			Order:      p.Order,
+			Strength:   p.Strength,
+			Env:        strings.TrimSpace(cat.Secrets[p.API.Secret].Env),
+			KeysURL:    p.API.KeysURL,
+		})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.Order != b.Order {
+			return a.Order < b.Order
+		}
+		if a.Strength != b.Strength {
+			return a.Strength > b.Strength
+		}
+		return a.ID < b.ID
+	})
+	if g.JSON {
+		return writeJSON(stdout, stderr, items)
+	}
+	if len(items) == 0 {
+		fmt.Fprintln(stdout, "no missing secrets")
+		return exitOK
+	}
+	tw := newTable(stdout)
+	for _, it := range items {
+		envCol := ""
+		if it.Env != "" {
+			envCol = "env=" + it.Env
+		}
+		hint := it.KeysURL
+		if hint == "" {
+			hint = "muster secret set " + it.Secret
+		}
+		fmt.Fprintf(tw, "%s\tsecret=%s\tcost=%s\torder=%d\t%s\t%s\n",
+			it.ID, it.Secret, it.Cost, it.Order, envCol, hint)
+	}
+	_ = tw.Flush()
+	return exitOK
+}
+
+type secretImportItem struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+	Status string `json:"status"`
+}
+
+func runSecretImport(args []string, g globalOptions, d deps, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := newFlagSet("secret import", &g)
+	var fromEnv, dryRun bool
+	var dotenvPath string
+	fs.BoolVar(&fromEnv, "from-env", false, "import matching secrets from environment variables")
+	fs.StringVar(&dotenvPath, "dotenv", "", "import matching secrets from a .env file at `PATH`")
+	fs.BoolVar(&dryRun, "dry-run", false, "show what would be imported without storing secrets")
+	if err := parseFlags(fs, args); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitUsage
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "usage: muster secret import (--from-env | --dotenv PATH) [--dry-run]")
+		return exitUsage
+	}
+	if (fromEnv && dotenvPath != "") || (!fromEnv && dotenvPath == "") {
+		fmt.Fprintln(stderr, "usage: muster secret import (--from-env | --dotenv PATH) [--dry-run]")
+		return exitUsage
+	}
+	dirs, err := resolveDirs(g)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
+	cat, ok := loadCatalog(dirs, stderr)
+	if !ok {
+		return exitError
+	}
+
+	var lookup func(string) string
+	var sourcePrefix string
+	if fromEnv {
+		lookup = os.Getenv
+		sourcePrefix = "env "
+	} else {
+		envMap, err := parseDotenvFile(dotenvPath)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+		lookup = func(k string) string { return envMap[k] }
+		sourcePrefix = "dotenv "
+	}
+
+	names := collectKnownSecretNames(cat)
+	type matchedSecret struct {
+		name   string
+		source string
+		value  string
+	}
+	var matched []matchedSecret
+	for _, name := range names {
+		envAlias := strings.TrimSpace(cat.Secrets[name].Env)
+		if envAlias != "" {
+			if val := lookup(envAlias); val != "" {
+				matched = append(matched, matchedSecret{
+					name:   name,
+					source: sourcePrefix + envAlias,
+					value:  val,
+				})
+				continue
+			}
+		}
+		fallback := secretEnvName(name)
+		if val := lookup(fallback); val != "" {
+			matched = append(matched, matchedSecret{
+				name:   name,
+				source: sourcePrefix + fallback,
+				value:  val,
+			})
+		}
+	}
+
+	status := "imported"
+	if dryRun {
+		status = "would-import"
+	} else if len(matched) > 0 {
+		sec := d.newSecret(cat.Secrets, dirs.UserConfig, os.Getenv)
+		for _, m := range matched {
+			if err := sec.Set(m.name, []byte(m.value)); err != nil {
+				fmt.Fprintf(stderr, "storing secret %s: %v\n", m.name, err)
+				return exitError
+			}
+		}
+	}
+
+	items := make([]secretImportItem, 0, len(matched))
+	for _, m := range matched {
+		items = append(items, secretImportItem{
+			Name:   m.name,
+			Source: m.source,
+			Status: status,
+		})
+	}
+	if g.JSON {
+		return writeJSON(stdout, stderr, items)
+	}
+	if len(items) == 0 {
+		fmt.Fprintln(stdout, "no matching secrets found")
+		return exitOK
+	}
+	tw := newTable(stdout)
+	for _, it := range items {
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", it.Name, it.Source, it.Status)
+	}
+	_ = tw.Flush()
+	return exitOK
+}
+
+func collectKnownSecretNames(cat config.Catalog) []string {
+	seen := make(map[string]bool, len(cat.Secrets))
+	for name := range cat.Secrets {
+		if strings.TrimSpace(name) != "" {
+			seen[name] = true
+		}
+	}
+	for _, p := range cat.Providers {
+		if p.API != nil && strings.TrimSpace(p.API.Secret) != "" {
+			seen[p.API.Secret] = true
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func secretEnvName(name string) string {
+	upper := strings.ToUpper(name)
+	upper = strings.ReplaceAll(upper, ".", "_")
+	upper = strings.ReplaceAll(upper, "-", "_")
+	return "MUSTER_SECRET_" + upper
+}
+
+// parseDotenvFile reads KEY=VALUE pairs from a .env file. Parse errors never
+// include line contents or values.
+func parseDotenvFile(path string) (map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string)
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	for i, rawLine := range strings.Split(text, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "export ") || strings.HasPrefix(line, "export\t") {
+			line = strings.TrimSpace(line[len("export"):])
+		}
+		eq := strings.IndexByte(line, '=')
+		if eq < 0 {
+			return nil, fmt.Errorf("%s:%d: invalid line (expected KEY=VALUE)", path, i+1)
+		}
+		key := strings.TrimSpace(line[:eq])
+		if key == "" {
+			return nil, fmt.Errorf("%s:%d: empty variable name", path, i+1)
+		}
+		val := strings.TrimSpace(line[eq+1:])
+		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+			val = val[1 : len(val)-1]
+		}
+		if val == "" {
+			continue
+		}
+		out[key] = val
+	}
+	return out, nil
 }
 
 func runSecretWhere(args []string, g globalOptions, d deps, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -355,7 +934,9 @@ func printSetupConfig(w io.Writer, r setupConfigResult) {
 	case "overwritten":
 		fmt.Fprintf(w, "saved the old config as %s\nwrote %s: %s\n", r.Backup, r.Path, catalogDesc(len(r.Added)))
 	case "merged":
-		if len(r.Added) <= 10 {
+		if len(r.Added) == 0 {
+			fmt.Fprintf(w, "added missing secret metadata to %s\n", r.Path)
+		} else if len(r.Added) <= 10 {
 			fmt.Fprintf(w, "added %s to %s: %s\n", builtinCount(len(r.Added)), r.Path, strings.Join(r.Added, ", "))
 		} else {
 			fmt.Fprintf(w, "added %s to %s\n", builtinCount(len(r.Added)), r.Path)
