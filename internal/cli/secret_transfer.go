@@ -17,8 +17,6 @@ import (
 	"github.com/eggoor/muster/internal/secret/bundle"
 )
 
-const maxPassphraseBytes = 4096
-
 const secretExportUsage = "usage: muster secret export [--all] [--force] [--dry-run] [--passphrase-file PATH] FILE [NAME...]"
 
 const secretImportUsage = "usage: muster secret import (--from-env | --dotenv PATH | --file PATH) [--dry-run] [--overwrite] [--passphrase-file PATH]"
@@ -352,7 +350,7 @@ func acquirePassphrase(passphraseFile string, confirm bool, stdin io.Reader, std
 			if err != nil {
 				return nil, fmt.Errorf("reading passphrase file: %w", err)
 			}
-			b, readErr := io.ReadAll(io.LimitReader(f, maxPassphraseBytes+3))
+			b, readErr := io.ReadAll(f)
 			closeErr := f.Close()
 			if readErr != nil {
 				return nil, fmt.Errorf("reading passphrase file: %w", readErr)
@@ -360,15 +358,7 @@ func acquirePassphrase(passphraseFile string, confirm bool, stdin io.Reader, std
 			if closeErr != nil {
 				return nil, fmt.Errorf("reading passphrase file: %w", closeErr)
 			}
-			if len(b) > maxPassphraseBytes+2 {
-				zeroBytes(b)
-				return nil, errors.New("passphrase is too long")
-			}
 			raw = bytes.TrimRight(b, "\r\n")
-		}
-		if len(raw) > maxPassphraseBytes {
-			zeroBytes(raw)
-			return nil, errors.New("passphrase is too long")
 		}
 		if len(raw) == 0 {
 			zeroBytes(raw)
@@ -385,20 +375,11 @@ func acquirePassphrase(passphraseFile string, confirm bool, stdin io.Reader, std
 	if err != nil {
 		return nil, fmt.Errorf("reading passphrase: %w", err)
 	}
-	if len(pass) > maxPassphraseBytes {
-		zeroBytes(pass)
-		return nil, errors.New("passphrase is too long")
-	}
 	if confirm {
 		again, err := secret.ReadHidden(f, stderr, "Repeat passphrase: ")
 		if err != nil {
 			zeroBytes(pass)
 			return nil, fmt.Errorf("reading passphrase: %w", err)
-		}
-		if len(again) > maxPassphraseBytes {
-			zeroBytes(again)
-			zeroBytes(pass)
-			return nil, errors.New("passphrase is too long")
 		}
 		if !bytes.Equal(pass, again) {
 			zeroBytes(again)
@@ -429,9 +410,6 @@ func readPassphraseLine(r io.Reader) ([]byte, error) {
 				break
 			}
 			buf = append(buf, one[0])
-			if len(buf) > maxPassphraseBytes+1 {
-				return nil, errors.New("passphrase is too long")
-			}
 		}
 		if err != nil {
 			if errors.Is(err, io.EOF) {
@@ -444,16 +422,13 @@ func readPassphraseLine(r io.Reader) ([]byte, error) {
 		}
 	}
 	buf = bytes.TrimRight(buf, "\r\n")
-	if len(buf) > maxPassphraseBytes {
-		return nil, errors.New("passphrase is too long")
-	}
 	return buf, nil
 }
 
 func describeBundleError(err error) string {
 	switch {
-	case errors.Is(err, bundle.ErrWeakPassphrase):
-		return "passphrase is weak; use at least 12 characters"
+	case errors.Is(err, bundle.ErrEmptyPassphrase):
+		return "passphrase is empty"
 	case errors.Is(err, bundle.ErrDecrypt):
 		return "wrong passphrase or corrupted file"
 	case errors.Is(err, bundle.ErrUnsupported):

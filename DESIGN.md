@@ -286,7 +286,7 @@ values; the envelope carries no plaintext metadata (no names, host or time). Lim
 16 MiB file, 8 MiB plaintext, 4096 entries, 1 MiB per value, 100000..5000000
 iterations. A wrong passphrase and tampering give the same generic error.
 
-The passphrase is read without echo (confirmed on export; minimum 12 characters) and
+The passphrase is read without echo (confirmed on export; anything but empty is accepted) and
 never passed in argv or the environment. Non-interactive use requires
 `--passphrase-file PATH` (`-` reads stdin); on Unix that file must be 0600 or
 stricter. Export refuses to overwrite `FILE` unless `--force`, writes atomically

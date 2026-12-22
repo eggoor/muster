@@ -317,12 +317,12 @@ func TestSecretExport(t *testing.T) {
 		}
 	})
 
-	t.Run("weak passphrase rejected", func(t *testing.T) {
+	t.Run("empty passphrase rejected", func(t *testing.T) {
 		active = store
-		weakFile := writePassphraseFile(t, root, "weak.txt", "short\n")
-		dest := filepath.Join(root, "weak.bundle")
+		emptyFile := writePassphraseFile(t, root, "empty.txt", "\n")
+		dest := filepath.Join(root, "empty.bundle")
 		code, out, errOut := runCLI(t, append(append([]string{}, base...),
-			"secret", "export", "--passphrase-file", weakFile, dest, "alpha")...)
+			"secret", "export", "--passphrase-file", emptyFile, dest, "alpha")...)
 		if code != exitError {
 			t.Fatalf("exit=%d want=%d out=%q err=%q", code, exitError, out, errOut)
 		}
@@ -330,7 +330,25 @@ func TestSecretExport(t *testing.T) {
 			t.Fatalf("stderr=%q", errOut)
 		}
 		if _, err := os.Stat(dest); !os.IsNotExist(err) {
-			t.Fatalf("weak passphrase created destination: %v", err)
+			t.Fatalf("empty passphrase created destination: %v", err)
+		}
+	})
+
+	t.Run("one character passphrase accepted", func(t *testing.T) {
+		active = store
+		shortFile := writePassphraseFile(t, root, "short.txt", "x\n")
+		dest := filepath.Join(root, "short.bundle")
+		code, out, errOut := runCLI(t, append(append([]string{}, base...),
+			"secret", "export", "--passphrase-file", shortFile, dest, "alpha")...)
+		if code != exitOK {
+			t.Fatalf("exit=%d want=%d out=%q err=%q", code, exitOK, out, errOut)
+		}
+		data, err := os.ReadFile(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := bundle.Decrypt([]byte("x"), data); err != nil {
+			t.Fatalf("Decrypt: %v", err)
 		}
 	})
 
@@ -394,8 +412,8 @@ func TestSecretExport(t *testing.T) {
 
 func TestAcquirePassphrase(t *testing.T) {
 	root := t.TempDir()
-	tooLong := strings.Repeat("a", maxPassphraseBytes+1)
-	longFile := writePassphraseFile(t, root, "long.txt", tooLong)
+	long := strings.Repeat("a", 10000)
+	longFile := writePassphraseFile(t, root, "long.txt", long)
 	spacedFile := writePassphraseFile(t, root, "spaced.txt", "  spaced pass  \r\n")
 	emptyFile := writePassphraseFile(t, root, "empty.txt", "\n")
 	missing := filepath.Join(root, "missing.txt")
@@ -414,7 +432,10 @@ func TestAcquirePassphrase(t *testing.T) {
 	}{
 		{name: "file preserves spaces and strips trailing CRLF", file: spacedFile, want: "  spaced pass  "},
 		{name: "stdin preserves spaces and strips trailing CRLF", file: "-", stdin: "stdin passphrase \r\n", want: "stdin passphrase "},
-		{name: "too long file", file: longFile, wantErr: true, wantInErr: "too long"},
+		{name: "long file", file: longFile, want: long},
+		{name: "long stdin", file: "-", stdin: long + "\n", want: long},
+		{name: "one character", file: "-", stdin: "x\n", want: "x"},
+		{name: "blank stdin line", file: "-", stdin: "\n", wantErr: true, wantInErr: "empty"},
 		{name: "empty file", file: emptyFile, wantErr: true, wantInErr: "empty"},
 		{name: "missing file", file: missing, wantErr: true},
 		{name: "directory", file: dir, wantErr: true},

@@ -276,7 +276,7 @@ always checked before the OS store.
 
 `muster secret export` and `muster secret import` move stored values in an encrypted
 versioned bundle (`muster-secret-bundle` v1, PBKDF2-HMAC-SHA256 + AES-256-GCM; no
-plaintext mode). The passphrase is read without echo (minimum 12 characters) or from
+plaintext mode). The passphrase is read without echo (anything but empty is accepted) or from
 a 0600 file with `--passphrase-file PATH`, never from argv or the environment.
 `export --all` covers every referenced secret (`api.secret`, top-level `secrets` keys
 and agent `env` `secret:<name>` values), including environment overrides, and reports

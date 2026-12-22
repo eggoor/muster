@@ -80,7 +80,7 @@ COMMAND` or `muster COMMAND --help` lists a command's flags.
    (the value is read without echo). `muster secret where openrouter` shows where it
    was found, never the value. To move stored keys between machines,
    `muster secret export --all FILE` writes an encrypted bundle (passphrase prompted,
-   at least 12 characters) and `muster secret import --file FILE` restores it; see
+   any non-empty one) and `muster secret import --file FILE` restores it; see
    [Secrets](#secrets).
 4. `muster list` — see configured providers with kind, capabilities, cost, data policy
    and availability.
@@ -295,7 +295,7 @@ authenticated envelope metadata holds no names, host or time. Limits: 16 MiB fil
 8 MiB plaintext, 4096 entries, 1 MiB per value, 100000..5000000 iterations. A wrong
 passphrase or tampering gives one generic error.
 
-Passphrases are read without echo, must be at least 12 characters and are confirmed
+Passphrases are read without echo, may be anything but empty and are confirmed
 on export; they are never accepted in argv or the environment. Non-interactive use requires
 `--passphrase-file PATH` (`-` reads stdin), and on Unix that file must be 0600 or
 stricter. There is no plaintext export mode. Export refuses to overwrite `FILE`

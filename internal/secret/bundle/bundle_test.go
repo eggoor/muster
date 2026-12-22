@@ -104,7 +104,7 @@ func TestRoundTrip(t *testing.T) {
 		},
 		{
 			name:       "unicode value and emoji passphrase",
-			passphrase: []byte(strings.Repeat("\U0001f510", MinPassphraseLen)),
+			passphrase: []byte(strings.Repeat("\U0001f510", 12)),
 			entries:    []Entry{{Name: "unicode", Value: []byte("h\u00e9llo \U0001f510")}},
 			want:       []Entry{{Name: "unicode", Value: []byte("h\u00e9llo \U0001f510")}},
 		},
@@ -268,7 +268,7 @@ func TestWrongPassphrase(t *testing.T) {
 	for _, wrong := range [][]byte{
 		[]byte("different horse battery staple"),
 		[]byte("Correct horse battery staple"),
-		[]byte(strings.Repeat("x", MinPassphraseLen)),
+		[]byte(strings.Repeat("x", 12)),
 	} {
 		_, err := Decrypt(wrong, data)
 		if !errors.Is(err, ErrDecrypt) {
@@ -988,39 +988,38 @@ func TestPassphraseRules(t *testing.T) {
 	tests := []struct {
 		name       string
 		passphrase []byte
-		weak       bool
+		empty      bool
 	}{
-		{name: "nil", passphrase: nil, weak: true},
-		{name: "empty", passphrase: []byte{}, weak: true},
-		{name: "11 ASCII", passphrase: []byte("12345678901"), weak: true},
-		{name: "4 emoji many bytes", passphrase: []byte(strings.Repeat("\U0001f510", 4)), weak: true},
-		{name: "11 emoji", passphrase: []byte(strings.Repeat("\U0001f510", 11)), weak: true},
-		{name: "11 invalid UTF-8 bytes", passphrase: bytes.Repeat([]byte{0xff}, 11), weak: true},
-		{name: "12 ASCII", passphrase: []byte("123456789012"), weak: false},
-		{name: "12 emoji", passphrase: []byte(strings.Repeat("\U0001f510", 12)), weak: false},
-		{name: "11 ASCII plus accented", passphrase: []byte("12345678901\u00e9"), weak: false},
+		{name: "nil", passphrase: nil, empty: true},
+		{name: "empty", passphrase: []byte{}, empty: true},
+		{name: "one character", passphrase: []byte("x")},
+		{name: "one space", passphrase: []byte(" ")},
+		{name: "one NUL byte", passphrase: []byte{0}},
+		{name: "invalid UTF-8", passphrase: []byte{0xff}},
+		{name: "very long", passphrase: bytes.Repeat([]byte("a"), 10000)},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			err := validatePassphrase(test.passphrase)
-			if test.weak {
-				if !errors.Is(err, ErrWeakPassphrase) {
-					t.Fatalf("validatePassphrase error = %v, want ErrWeakPassphrase", err)
+			if test.empty {
+				if !errors.Is(err, ErrEmptyPassphrase) {
+					t.Fatalf("validatePassphrase error = %v, want ErrEmptyPassphrase", err)
 				}
-				if test.passphrase != nil && len(test.passphrase) > 0 &&
-					strings.Contains(err.Error(), string(test.passphrase)) {
-					t.Fatalf("error contains passphrase: %v", err)
+				if _, err := Encrypt(test.passphrase, []Entry{{Name: "a", Value: []byte("v")}}); !errors.Is(err, ErrEmptyPassphrase) {
+					t.Fatalf("Encrypt error = %v, want ErrEmptyPassphrase", err)
 				}
-
-				if _, err := Encrypt(test.passphrase, []Entry{{Name: "a", Value: []byte("v")}}); !errors.Is(err, ErrWeakPassphrase) {
-					t.Fatalf("Encrypt error = %v, want ErrWeakPassphrase", err)
+				if _, err := Decrypt(test.passphrase, []byte("not json")); !errors.Is(err, ErrEmptyPassphrase) {
+					t.Fatalf("Decrypt error = %v, want ErrEmptyPassphrase", err)
 				}
-				if _, err := Decrypt(test.passphrase, []byte("not json")); !errors.Is(err, ErrWeakPassphrase) {
-					t.Fatalf("Decrypt error = %v, want ErrWeakPassphrase", err)
-				}
-			} else if err != nil {
+				return
+			}
+			if err != nil {
 				t.Fatalf("validatePassphrase rejected valid passphrase: %v", err)
+			}
+			data := mustEncryptWith(t, test.passphrase, []Entry{{Name: "a", Value: []byte("v")}})
+			if _, err := Decrypt(test.passphrase, data); err != nil {
+				t.Fatalf("Decrypt: %v", err)
 			}
 		})
 	}
@@ -1168,27 +1167,26 @@ func TestNoSecretsInOutputOrErrors(t *testing.T) {
 		}
 	}
 
-	const weakSecret = "weaksecret9"
 	errorCases := []struct {
 		name      string
 		run       func() error
 		forbidden []string
 	}{
 		{
-			name: "weak passphrase encrypt",
+			name: "empty passphrase encrypt",
 			run: func() error {
-				_, err := Encrypt([]byte(weakSecret), entries)
+				_, err := Encrypt(nil, entries)
 				return err
 			},
-			forbidden: []string{weakSecret, secretName, string(secretValue)},
+			forbidden: []string{secretName, string(secretValue)},
 		},
 		{
-			name: "weak passphrase decrypt",
+			name: "empty passphrase decrypt",
 			run: func() error {
-				_, err := Decrypt([]byte(weakSecret), data)
+				_, err := Decrypt(nil, data)
 				return err
 			},
-			forbidden: []string{weakSecret, secretName, string(secretValue)},
+			forbidden: []string{secretName, string(secretValue)},
 		},
 		{
 			name: "invalid name encrypt",

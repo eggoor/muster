@@ -17,7 +17,6 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
-	"unicode/utf8"
 )
 
 const (
@@ -30,14 +29,13 @@ const (
 	MaxPlaintextBytes = 8 << 20
 	MaxEntries        = 4096
 	MaxValueBytes     = 1 << 20
-	MinPassphraseLen  = 12
 )
 
 var (
-	ErrDecrypt        = errors.New("cannot decrypt secret bundle: wrong passphrase or corrupted file")
-	ErrUnsupported    = errors.New("unsupported secret bundle format")
-	ErrInvalid        = errors.New("invalid secret bundle")
-	ErrWeakPassphrase = errors.New("passphrase must be at least 12 characters")
+	ErrDecrypt         = errors.New("cannot decrypt secret bundle: wrong passphrase or corrupted file")
+	ErrUnsupported     = errors.New("unsupported secret bundle format")
+	ErrInvalid         = errors.New("invalid secret bundle")
+	ErrEmptyPassphrase = errors.New("passphrase is empty")
 )
 
 const (
@@ -186,8 +184,8 @@ func encryptWith(passphrase []byte, entries []Entry, iterations int, salt, nonce
 }
 
 func validatePassphrase(passphrase []byte) error {
-	if utf8.RuneCount(passphrase) < MinPassphraseLen {
-		return fmt.Errorf("secret bundle: %w", ErrWeakPassphrase)
+	if len(passphrase) == 0 {
+		return fmt.Errorf("secret bundle: %w", ErrEmptyPassphrase)
 	}
 	return nil
 }
