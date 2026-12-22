@@ -410,7 +410,9 @@ candidates limited, 5 provider failed, 6 conflict on take, 1 other.
   one short line, `ready to serve` when a deep check really ran it (`checkItem.Tested`)
   or `set up, not tested (--deep tests it)`; `--verbose` adds the details below. Other
   results print verdict and details. JSON keeps `result` `ok` plus `detail` and
-  `tested`. Agent: each program in `requires` (by default
+  `tested`. Agent: an error if the command has neither `{prompt}` nor
+  `{prompt_file}` (anywhere in an argument) and `stdin` is not `prompt`, since the
+  brief would never reach the agent; then each program in `requires` (by default
   the command's first word) looked up on PATH, reported as `<program> found at <path>`
   or `<program> not found on PATH`, and optional `version_command`; with `--deep`
   and the agent named, a test job "Reply with OK." in a temporary folder, reported as
@@ -431,7 +433,9 @@ candidates limited, 5 provider failed, 6 conflict on take, 1 other.
   report the model used (`model` in JSON, `provider: <id> model: <id>` on stderr). When no
   provider can run, the output lists under `skipped` each provider passed over and
   why (filtered out, disabled, missing executable); when every candidate was
-  limited, `skipped` lists each attempt with its limit or login reason.
+  limited, `skipped` lists each attempt with its limit or login reason. An agent
+  job that succeeds but leaves the workspace unchanged has status `no_change` (reason
+  `agent finished without changing the workspace`, exit 0, no fallback).
 - `muster jobs`, `muster show JOB`, `muster diff JOB`, `muster take JOB [--force]`,
   `muster clean [JOB | --older-than D]`. `clean JOB` removes that job;
   `--older-than D` removes every job older than D. Both refuse a job whose job.json

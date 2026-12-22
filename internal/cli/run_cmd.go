@@ -341,7 +341,13 @@ func runAgentJob(ctx context.Context, d deps, sec secret.Store, store *state.Sto
 
 	if sawSuccess {
 		last := attempts[len(attempts)-1]
-		return runJSONResult{Status: "ok", Provider: last.ProviderID, Providers: tried, ExitCode: exitOK, Duration: formatDuration(last.Duration)}
+		status := "ok"
+		reason := ""
+		if changes, err := ws.Changes(); err == nil && len(changes) == 0 {
+			status = "no_change"
+			reason = "agent finished without changing the workspace"
+		}
+		return runJSONResult{Status: status, Provider: last.ProviderID, Providers: tried, Reason: reason, ExitCode: exitOK, Duration: formatDuration(last.Duration)}
 	}
 	if partial {
 		// find last attempt

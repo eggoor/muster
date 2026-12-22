@@ -97,6 +97,7 @@ var entries = []CLI{
 			Cost:         "free",
 			DataPolicy:   "unknown",
 			Command:      []string{"opencode", "run", "--standalone", "--auto", "-m", "{model}", "-"},
+			Stdin:        "prompt",
 			Model:        "opencode/iceman-free",
 		},
 	},

@@ -240,6 +240,16 @@ func checkProvider(ctx context.Context, d deps, sec secret.Store, store *state.S
 }
 
 func checkAgentProvider(ctx context.Context, d deps, sec secret.Store, store *state.Store, p config.Provider, deep bool, explicitlyNamed bool, now time.Time) checkItem {
+	hasPrompt := false
+	for _, arg := range p.Command {
+		if strings.Contains(arg, "{prompt}") || strings.Contains(arg, "{prompt_file}") {
+			hasPrompt = true
+			break
+		}
+	}
+	if !hasPrompt && p.Stdin != "prompt" {
+		return checkItem{ID: p.ID, Result: "error", Detail: "command has no {prompt} or {prompt_file} and no \"stdin\": \"prompt\"; the brief would never reach the agent"}
+	}
 	// requires on PATH; say which file was found, so a wrong one is visible
 	var detailParts []string
 	for _, exe := range p.Requires {

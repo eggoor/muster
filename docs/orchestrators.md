@@ -92,6 +92,10 @@ Read the unified diff, then run the project's checks in the job workspace
 (`<state>/jobs/JOB/work`) where appropriate. Do not take a change you have not
 reviewed. For API jobs, read `response.md` (or the printed answer).
 
+Status `no_change` means the agent exited 0 but left the workspace untouched. For a
+coding brief that usually means the brief did not reach the agent or the agent gave
+up, so read `output.log`.
+
 ## 5. Take the changes
 
 ```sh
