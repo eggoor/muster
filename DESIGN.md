@@ -267,6 +267,41 @@ argv, logs, errors or output. `secret.ReadHidden(in *os.File, out io.Writer, pro
 string) ([]byte, error)` reads without echo (Unix: `stty -echo` when stdin is a
 terminal; Windows: `SetConsoleMode`).
 
+### Secret export/import
+
+`muster secret export [--all] [--force] [--dry-run] [--passphrase-file PATH] FILE [NAME...]`
+and `muster secret import (--from-env | --dotenv PATH | --file PATH) [--dry-run] [--overwrite] [--passphrase-file PATH]`
+(`--overwrite` is only valid with `--file`; `--from-env`/`--dotenv` keep their existing
+behaviour). Export picks the named secrets or with `--all` every known secret
+(`api.secret`, top-level `secrets` keys, agent `env` values of the form
+`secret:<name>`), resolves effective values including environment overrides and
+reports each source via `Where`, never values. Explicit missing names fail; `--all`
+reports missing names and exports the rest. There is no plaintext export mode.
+
+The bundle is a versioned JSON envelope, kind `muster-secret-bundle`, version 1: a
+PBKDF2-HMAC-SHA256 key (600000 iterations, random 16-byte salt, 32 bytes) encrypts
+the payload with AES-256-GCM (random 12-byte nonce); envelope metadata is
+authenticated as AAD. The payload is schema-1 entries sorted by name with base64
+values; the envelope carries no plaintext metadata (no names, host or time). Limits:
+16 MiB file, 8 MiB plaintext, 4096 entries, 1 MiB per value, 100000..5000000
+iterations. A wrong passphrase and tampering give the same generic error.
+
+The passphrase is read without echo (confirmed on export; minimum 12 characters) and
+never passed in argv or the environment. Non-interactive use requires
+`--passphrase-file PATH` (`-` reads stdin); on Unix that file must be 0600 or
+stricter. Export refuses to overwrite `FILE` unless `--force`, writes atomically
+(temp file + rename, 0600 on Unix; Windows relies on the user-directory ACL), and
+does not support `-` as the destination. Import reads with the size limit, decrypts
+and validates everything before any write; `--dry-run` never writes.
+
+Import skips names that already exist unless `--overwrite` is given, writes through
+`Store.Set` (OS keychain or fallback file, respecting `secrets` overrides), never
+sets environment variables, reports names shadowed by the environment, and does not
+verify keys over the network. OS stores are not transactional, so a backend failure
+midway can leave earlier entries stored; rerunning the import is safe. Providers
+config, agent CLI logins/OAuth and state are not part of a bundle. The export file
+remains sensitive encrypted data.
+
 ## API client (internal/api)
 
 Port of CodeProbe's `internal/inference` (OpenAI-compatible `/chat/completions` with
@@ -411,6 +446,12 @@ candidates limited, 5 provider failed, 6 conflict on take, 1 other.
   opens each configured `keys_url` on request, stores the pasted key, and verifies it.
   Providers declined with `d` are excluded in later runs
   using `secret-wizard-disabled.json` in the state directory.
+  `muster secret export [--all] [--force] [--dry-run] [--passphrase-file PATH] FILE [NAME...]`
+  and `muster secret import (--from-env | --dotenv PATH | --file PATH) [--dry-run]
+  [--overwrite] [--passphrase-file PATH]` write and read the encrypted bundle
+  described under Secrets (`--overwrite` only with `--file`). They report each
+  secret's source or status, never values; export writes no plaintext metadata, and
+  import writes nothing until the bundle is fully decrypted and validated.
 - `muster setup [--dry-run] [--merge | --overwrite | --skip-config] [--yes-all | --only a,b | --none]` — see Setup.
 
 ## Setup (internal/catalog, internal/setup)

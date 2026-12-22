@@ -271,3 +271,19 @@ Available keys are `env` (read an existing environment variable first),
 `keychain_service` (macOS Keychain), `service` (Linux/BSD `secret-tool`), and `target`
 (Windows Credential Manager). `MUSTER_SECRET_<NAME>` (upper-cased, `.`/`-` to `_`) is
 always checked before the OS store.
+
+### Exporting and importing secrets
+
+`muster secret export` and `muster secret import` move stored values in an encrypted
+versioned bundle (`muster-secret-bundle` v1, PBKDF2-HMAC-SHA256 + AES-256-GCM; no
+plaintext mode). The passphrase is read without echo (minimum 12 characters) or from
+a 0600 file with `--passphrase-file PATH`, never from argv or the environment.
+`export --all` covers every referenced secret (`api.secret`, top-level `secrets` keys
+and agent `env` `secret:<name>` values), including environment overrides, and reports
+each source via `Where` without values. `import --file PATH` decrypts and validates
+the whole bundle before writing; it skips existing names unless `--overwrite` is
+given, writes through the same store chain (`Set`, including these overrides, never
+environment variables), and reports names shadowed by the environment. (Import also
+keeps its existing `--from-env` and `--dotenv PATH` sources.) Export files remain
+sensitive encrypted data. `providers.json`, agent CLI logins/OAuth and state are not
+included.

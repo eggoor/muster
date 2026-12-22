@@ -78,7 +78,10 @@ COMMAND` or `muster COMMAND --help` lists a command's flags.
    [Configuration](#configuration)). `muster paths` prints the exact locations.
 3. Store an API key if a provider needs one: `muster secret set openrouter`
    (the value is read without echo). `muster secret where openrouter` shows where it
-   was found, never the value.
+   was found, never the value. To move stored keys between machines,
+   `muster secret export --all FILE` writes an encrypted bundle (passphrase prompted,
+   at least 12 characters) and `muster secret import --file FILE` restores it; see
+   [Secrets](#secrets).
 4. `muster list` — see configured providers with kind, capabilities, cost, data policy
    and availability.
 5. `muster check [--deep] [--verbose] [ids...]` — check that agent requirements are on PATH (and
@@ -267,6 +270,40 @@ errors. `muster secret set NAME` reads the value without echo. Resolution order:
 
 `muster secret where NAME` reports where a secret was found without revealing its value.
 
+### Exporting and importing secrets
+
+`muster secret export [--all] [--force] [--dry-run] [--passphrase-file PATH] FILE [NAME...]`
+writes an encrypted bundle of the named secrets or, with `--all`, every known secret
+(`api.secret`, top-level `secrets` keys and agent `env` `secret:<name>` values),
+resolving overrides and environment variables and reporting each source without
+printing values. Explicit missing names fail; `--all` reports them and exports the
+rest.
+
+`muster secret import (--from-env | --dotenv PATH | --file PATH) [--dry-run] [--overwrite] [--passphrase-file PATH]`
+imports from exactly one source; `--from-env` and `--dotenv` work as before, and
+`--overwrite` is only valid with `--file`. Import from a bundle skips existing names
+unless `--overwrite` is given, writes through the normal store (OS keychain or
+fallback file, respecting `secrets` overrides), never the environment, reports names
+shadowed by environment variables, and verifies nothing over the network. It
+decrypts and validates the whole bundle before any write; `--dry-run` only reports
+what it would do. OS stores are not transactional, so a mid-way backend failure can
+leave earlier entries stored; rerunning the import is safe.
+
+Bundles are versioned JSON envelopes (`muster-secret-bundle` v1) encrypted with
+AES-256-GCM under a PBKDF2-HMAC-SHA256 key (600000 iterations, random salt);
+authenticated envelope metadata holds no names, host or time. Limits: 16 MiB file,
+8 MiB plaintext, 4096 entries, 1 MiB per value, 100000..5000000 iterations. A wrong
+passphrase or tampering gives one generic error.
+
+Passphrases are read without echo, must be at least 12 characters and are confirmed
+on export; they are never accepted in argv or the environment. Non-interactive use requires
+`--passphrase-file PATH` (`-` reads stdin), and on Unix that file must be 0600 or
+stricter. There is no plaintext export mode. Export refuses to overwrite `FILE`
+without `--force`, writes atomically (0600 on Unix; on Windows it relies on the
+user-directory ACL), and does not support `-` as the destination. Export files remain
+sensitive encrypted data. `providers.json`, agent CLI logins/OAuth and state are not
+included in a bundle.
+
 ## Limits, costs and state
 
 muster classifies provider failures from the tail of the output and from HTTP
@@ -293,6 +330,12 @@ Providers marked `cost: "paid"` are only selected with `--allow-paid`; providers
   after asking (default No). `install.sh` only prints a PATH hint.
 - Secret values never appear in the config, logs, errors or command-line arguments;
   they are referenced by name and read from the OS store, environment or a 0600 file.
+- `muster secret export` writes only an encrypted bundle (no plaintext mode) and
+  prompts for a passphrase without echo; `--passphrase-file` is the only
+  non-interactive option and a passphrase is never taken from argv or the
+  environment. A bundle is still sensitive data. `muster secret import` validates the
+  whole bundle before writing, writes only to the secret store (never the
+  environment), and skips existing names unless `--overwrite` is given.
 - Agent jobs work in isolated copies under `<state>/jobs/<job-id>/work`. The source
   directory is only modified by `muster take JOB`, which refuses to overwrite files
   that changed since the job started (or added files that already exist) unless

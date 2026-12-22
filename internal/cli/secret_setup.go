@@ -25,7 +25,7 @@ import (
 
 func runSecret(args []string, g globalOptions, d deps, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: muster secret <set|where|missing|import|wizard> ...")
+		fmt.Fprintln(stderr, "usage: muster secret <set|where|missing|export|import|wizard> ...")
 		return exitUsage
 	}
 	sub := args[0]
@@ -37,6 +37,8 @@ func runSecret(args []string, g globalOptions, d deps, stdin io.Reader, stdout, 
 		return runSecretWhere(rest, g, d, stdin, stdout, stderr)
 	case "missing":
 		return runSecretMissing(rest, g, d, stdin, stdout, stderr)
+	case "export":
+		return runSecretExport(rest, g, d, stdin, stdout, stderr)
 	case "import":
 		return runSecretImport(rest, g, d, stdin, stdout, stderr)
 	case "wizard":
@@ -496,27 +498,39 @@ type secretImportItem struct {
 
 func runSecretImport(args []string, g globalOptions, d deps, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := newFlagSet("secret import", &g)
-	var fromEnv, dryRun bool
-	var dotenvPath string
+	var fromEnv, dryRun, overwrite bool
+	var dotenvPath, filePath, passphraseFile string
 	fs.BoolVar(&fromEnv, "from-env", false, "import matching secrets from environment variables")
 	fs.StringVar(&dotenvPath, "dotenv", "", "import matching secrets from a .env file at `PATH`")
+	fs.StringVar(&filePath, "file", "", "import secrets from an encrypted bundle at `PATH`")
 	fs.BoolVar(&dryRun, "dry-run", false, "show what would be imported without storing secrets")
+	fs.BoolVar(&overwrite, "overwrite", false, "replace existing secrets when importing a bundle")
+	fs.StringVar(&passphraseFile, "passphrase-file", "", "read the bundle passphrase from `PATH` (- for stdin)")
 	if err := parseFlags(fs, args); err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitUsage
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintln(stderr, "usage: muster secret import (--from-env | --dotenv PATH) [--dry-run]")
+		fmt.Fprintln(stderr, secretImportUsage)
 		return exitUsage
 	}
-	if (fromEnv && dotenvPath != "") || (!fromEnv && dotenvPath == "") {
-		fmt.Fprintln(stderr, "usage: muster secret import (--from-env | --dotenv PATH) [--dry-run]")
+	sources := b2i(fromEnv) + b2i(dotenvPath != "") + b2i(filePath != "")
+	if sources != 1 {
+		fmt.Fprintln(stderr, secretImportUsage)
+		return exitUsage
+	}
+	if (overwrite || passphraseFile != "") && filePath == "" {
+		fmt.Fprintln(stderr, "--overwrite and --passphrase-file are only valid with --file")
+		fmt.Fprintln(stderr, secretImportUsage)
 		return exitUsage
 	}
 	dirs, err := resolveDirs(g)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitError
+	}
+	if filePath != "" {
+		return runSecretImportBundle(filePath, overwrite, dryRun, passphraseFile, g, d, dirs, stdin, stdout, stderr)
 	}
 	cat, ok := loadCatalog(dirs, stderr)
 	if !ok {
@@ -613,6 +627,11 @@ func collectKnownSecretNames(cat config.Catalog) []string {
 	for _, p := range cat.Providers {
 		if p.API != nil && strings.TrimSpace(p.API.Secret) != "" {
 			seen[p.API.Secret] = true
+		}
+		for _, v := range p.Env {
+			if name, ok := strings.CutPrefix(v, "secret:"); ok && name != "" {
+				seen[name] = true
+			}
 		}
 	}
 	names := make([]string, 0, len(seen))
