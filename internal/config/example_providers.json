@@ -5,10 +5,7 @@
       "id": "ai-horde",
       "kind": "api",
       "description": "AI Horde: Free community-run image and text generation, usable anonymously with no account",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -21,10 +18,7 @@
       "id": "aihubmix",
       "kind": "api",
       "description": "AIHubMix (free models): 84 free ($0) models; every new account gets 10 trial calls total, no card",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -38,10 +32,7 @@
       "id": "aion-labs",
       "kind": "api",
       "description": "Aion Labs: Free Tier ($0) with a daily credit allowance for agent jobs, the API and browser chat",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -55,10 +46,7 @@
       "id": "amd-radeon-cloud",
       "kind": "api",
       "description": "AMD Radeon Cloud (Token Factory): Token Factory hosted models are free via an OpenAI-compatible API, no credits spent",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -72,10 +60,7 @@
       "id": "anyapi",
       "kind": "api",
       "description": "AnyAPI: Free plan: 100K ANY Tokens per day with access to free models",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -89,10 +74,7 @@
       "id": "axforge",
       "kind": "api",
       "description": "AxForge: 3M free serverless tokens every 30 days for every new account",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -106,10 +88,7 @@
       "id": "bazaarlink",
       "kind": "api",
       "description": "BazaarLink: 6 free models, no credit card required",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -123,27 +102,22 @@
       "id": "beatapi",
       "kind": "api",
       "description": "BeatAPI: 3 models free for a limited time: DeepSeek V4.1 Flash, GLM 5.3 Flash, Hunyuan HY4 Flash",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
       "api": {
         "base_url": "https://api.beatapi.io/v1",
         "model": "auto",
-        "secret": "beatapi"
+        "secret": "beatapi",
+        "keys_url": "https://beatapi.io/dashboard/apikeys"
       }
     },
     {
       "id": "bf16",
       "kind": "api",
       "description": "BF16: $0.20 free credit on sign-up",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -157,10 +131,7 @@
       "id": "blockrun",
       "kind": "api",
       "description": "BlockRun: 9 open-source models free, no key, no wallet, no signup",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -173,10 +144,7 @@
       "id": "bytez",
       "kind": "api",
       "description": "Bytez: Free plan: $1 in free credits, refreshed every 4 weeks",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -190,10 +158,7 @@
       "id": "cerebras",
       "kind": "api",
       "description": "Cerebras Inference: One-time $5 free trial credits usable across all shared inference models",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -208,10 +173,7 @@
       "id": "cohere",
       "kind": "api",
       "description": "Cohere: Free trial API key, limited to 1,000 API calls a month",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -226,10 +188,7 @@
       "id": "dahl-inference",
       "kind": "api",
       "description": "Dahl Inference: First 100 million tokens free (sign-up grant)",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -243,10 +202,7 @@
       "id": "freeinference",
       "kind": "api",
       "description": "FreeInference: Free OpenAI- and Anthropic-compatible API with frontier open models, no credit card",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "may-log",
@@ -260,10 +216,7 @@
       "id": "gonka-broker",
       "kind": "api",
       "description": "Gonka Broker: At least 1M tokens per month on any model, renewed every calendar month",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -277,10 +230,7 @@
       "id": "google-ai-studio",
       "kind": "api",
       "description": "Google AI Studio (Gemini API): Free tier: input and output free of charge on many models, e.g. Gemini 3.8 Flash, 3.5 Flash-Lite, Gemma 4",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "trains",
@@ -295,10 +245,7 @@
       "id": "groq",
       "kind": "api",
       "description": "Groq: Free plan with per-model limits, e.g. openai/gpt-oss-120b: 10 RPM, 100 RPD, 8K TPM, 200K TPD",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -313,15 +260,12 @@
       "id": "iflytek-spark-lite",
       "kind": "api",
       "description": "iFlytek Spark Lite: Spark Lite model supports free use; free quota can be claimed on the product page",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
       "api": {
-        "base_url": "https://spark-api-open.xf-yun.com/v1",
+        "base_url": "https://spark-api-open.xf-yun.com/v1/chat/completions",
         "model": "auto",
         "secret": "iflytek-spark-lite"
       }
@@ -330,10 +274,7 @@
       "id": "inception-labs",
       "kind": "api",
       "description": "Inception Labs: One-time credit of 100 million free tokens for every new account",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -347,10 +288,7 @@
       "id": "inferbase",
       "kind": "api",
       "description": "Inferbase: 5,000 requests a month free",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -364,10 +302,7 @@
       "id": "kado",
       "kind": "api",
       "description": "Kado: Permanent $0 ad-funded LLM API (Managed Free), no paid tier",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -381,10 +316,7 @@
       "id": "kilo-gateway",
       "kind": "api",
       "description": "Kilo AI Gateway: Free models via Kilo Gateway, including Auto Free (kilo-auto/free) router",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "trains",
@@ -399,10 +331,7 @@
       "id": "kiosapi-id",
       "kind": "api",
       "description": "Kiosapi.id: 3 models marked Gratis (Gemma 4 26B, SEA-LION 27B, GLM-4.7 Flash) within a daily quota",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -416,10 +345,7 @@
       "id": "krafton-raon",
       "kind": "api",
       "description": "KRAFTON Raon: API access free for a limited time to celebrate the model release",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -433,10 +359,7 @@
       "id": "liquid-ai",
       "kind": "api",
       "description": "Liquid AI Console API: Every new Liquid Console organization gets $2 in credit",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -450,10 +373,7 @@
       "id": "llm-kiwi",
       "kind": "api",
       "description": "LLM.kiwi: Free plan at EUR 0.00 for the OpenAI-compatible API, no card",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -467,10 +387,7 @@
       "id": "logfare",
       "kind": "api",
       "description": "Logfare: Free LLM inference with fair-use limits, no credit card",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "may-log",
@@ -484,10 +401,7 @@
       "id": "mixlayer",
       "kind": "api",
       "description": "Mixlayer: Free model qwen/qwen3.5-4b-free at $0.00 per 1M input and output tokens",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -501,10 +415,7 @@
       "id": "moark",
       "kind": "api",
       "description": "Moark (Gitee AI): 100 free API calls per day with the free trial access token",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -518,10 +429,7 @@
       "id": "modelscope",
       "kind": "api",
       "description": "ModelScope API-Inference: Free API-Inference calls on open models for registered users; limits adjust dynamically",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -535,10 +443,7 @@
       "id": "munito",
       "kind": "api",
       "description": "Munito AI: Free tier with daily token caps: 2,000,000 tokens/day for some models, 4,000,000 for others",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -552,10 +457,7 @@
       "id": "nous-portal",
       "kind": "api",
       "description": "Nous Portal: Free model in catalog: Upstage Solar Mini 4.5 (free), priced FREE",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -569,10 +471,7 @@
       "id": "novai",
       "kind": "api",
       "description": "NovAI: 5 free Chinese models, 10 free-model calls a day, 5 requests per minute",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -586,10 +485,7 @@
       "id": "novita",
       "kind": "api",
       "description": "Novita AI: Eligible trial credits for new accounts; amount not published",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -604,10 +500,7 @@
       "id": "nscale",
       "kind": "api",
       "description": "Nscale: Every new account gets $5 free credit to experiment",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -621,10 +514,7 @@
       "id": "nvidia-nim",
       "kind": "api",
       "description": "NVIDIA NIM (build.nvidia.com): Free access to NIM API endpoints for prototyping for NVIDIA Developer Program members",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -639,10 +529,7 @@
       "id": "openai",
       "kind": "api",
       "description": "OpenAI API data-sharing program: Daily complimentary tokens on API traffic shared with OpenAI (1M/day for Launch and Grow tiers)",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "trains",
@@ -657,10 +544,7 @@
       "id": "openrouter",
       "kind": "api",
       "description": "OpenRouter: Free plan: 25+ free models from 4 free providers, 50 requests/day, 20 requests/minute",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -675,10 +559,7 @@
       "id": "opentyphoon",
       "kind": "api",
       "description": "OpenTyphoon (Typhoon API): Typhoon API is free to use (research showcase); free API key from the playground",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "may-log",
@@ -692,10 +573,7 @@
       "id": "orcarouter",
       "kind": "api",
       "description": "OrcaRouter: DeepSeek V4.1 Flash, free (the orcarouter/free router has a separate, small quota)",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -709,10 +587,7 @@
       "id": "ovh",
       "kind": "api",
       "description": "OVHcloud AI Endpoints: Anonymous access without an API key works; 13 of 33 catalog models are priced at $0 (e.g. whisper-large-v3)",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -725,10 +600,7 @@
       "id": "plugsky",
       "kind": "api",
       "description": "Plugsky: Free plan at $0: 500 requests/day and 250K tokens/day (100 / 50K for new accounts)",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -742,10 +614,7 @@
       "id": "public-ai",
       "kind": "api",
       "description": "Public AI Inference Utility: Every new user account receives $2 of free starter credit",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -759,10 +628,7 @@
       "id": "regolo-ai",
       "kind": "api",
       "description": "Regolo.ai: 30-day free trial with up to 1M tokens per day on all Core models",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -776,10 +642,7 @@
       "id": "requesty",
       "kind": "api",
       "description": "Requesty: Free models with 200 requests per day",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -794,10 +657,7 @@
       "id": "routeway",
       "kind": "api",
       "description": "Routeway: Free models (IDs ending in :free) cost $0.00 for all tokens",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -811,10 +671,7 @@
       "id": "sakura-ai-engine",
       "kind": "api",
       "description": "Sakura AI Engine: Free foundation-model plan with a monthly free request allowance",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -828,10 +685,7 @@
       "id": "siliconflow",
       "kind": "api",
       "description": "SiliconFlow: Several models are free (e.g. GLM-Z1-9B, Hunyuan-MT-7B, bge-m3, Kolors, SenseVoiceSmall)",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -846,10 +700,7 @@
       "id": "siliconflow-trial",
       "kind": "api",
       "description": "SiliconFlow: $1 in free credits to start",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -864,10 +715,7 @@
       "id": "synap",
       "kind": "api",
       "description": "Synap: qwen3-coder-30b free: 100,000 tokens and 50 requests/day on day one, then 30,000 tokens and 25 requests/day",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -881,10 +729,7 @@
       "id": "tencent-cloud-tokenhub",
       "kind": "api",
       "description": "Tencent Cloud TokenHub: One-time free trial quota of 1 million tokens for all language models, valid 1 year",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 400,
       "cost": "paid",
       "data_policy": "unknown",
@@ -898,10 +743,7 @@
       "id": "tinker",
       "kind": "api",
       "description": "Tinker (Thinking Machines Lab): Free-tier model ID for Inkling 2 Mini priced at $0.00 for prefill, sample and train",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -915,10 +757,7 @@
       "id": "together",
       "kind": "api",
       "description": "Together AI: One model priced Free on the price list: Ternary Bonsai 27B",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -933,10 +772,7 @@
       "id": "vercel-ai-gateway",
       "kind": "api",
       "description": "Vercel AI Gateway: $5 of free AI Gateway credits per month on free tier eligible models",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -951,10 +787,7 @@
       "id": "vlm-run-gateway",
       "kind": "api",
       "description": "VLM Run Gateway: Anonymous use without a key: 100 requests/day and $2.00 spend cap per client IP per day",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "unknown",
@@ -967,10 +800,7 @@
       "id": "zhipu",
       "kind": "api",
       "description": "Z.ai (Zhipu GLM) Flash models: Three models priced Free: GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 200,
       "cost": "free",
       "data_policy": "unknown",
@@ -984,10 +814,7 @@
       "id": "zro",
       "kind": "api",
       "description": "Zro (MoonMath): Free daily usage on DeepSeek V4.1 Flash, resets every day",
-      "capabilities": [
-        "text",
-        "review"
-      ],
+      "capabilities": ["text", "review"],
       "order": 300,
       "cost": "free",
       "data_policy": "may-log",
