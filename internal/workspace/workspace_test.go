@@ -708,3 +708,66 @@ func TestJobHelpers(t *testing.T) {
 		t.Errorf("JobDir = %q, want %q", got, wantDir)
 	}
 }
+
+// A repository may track files in a folder that is named like a build folder.
+// They must not show up as deleted, or Take would delete them in the source.
+func TestTrackedFilesInBuildFolders(t *testing.T) {
+	src := t.TempDir()
+	tracked := []string{"a.txt", "node_modules/own/x.js", "target/keep.txt"}
+	for _, name := range tracked {
+		p := filepath.Join(src, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job, err := Create(src, filepath.Join(t.TempDir(), "job"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Create passes over these folders without git; git lists what is tracked.
+	for _, name := range tracked[1:] {
+		for _, dir := range []string{job.WorkDir, job.BaseDir} {
+			if err := copyEntry(filepath.Join(src, filepath.FromSlash(name)), filepath.Join(dir, filepath.FromSlash(name)), true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if job.Files[name], err = statEntry(filepath.Join(job.WorkDir, filepath.FromSlash(name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if changes, err := job.Changes(); err != nil || len(changes) != 0 {
+		t.Fatalf("changes of an untouched job = %v, %v", changes, err)
+	}
+	if files, err := job.List(); err != nil || strings.Join(files, " ") != strings.Join(tracked, " ") {
+		t.Fatalf("files = %v, %v", files, err)
+	}
+
+	for name, want := range map[string]bool{
+		"a.txt": false, "target/new.txt": false, "node_modules/own/y.js": false, "target": false,
+		"sub/target/x": true, ".venv/lib/x.py": true, "sub/__pycache__/x": true,
+	} {
+		if got := job.Ignored(name); got != want {
+			t.Errorf("Ignored(%q) = %v, want %v", name, got, want)
+		}
+	}
+	for _, name := range []string{"target/new.txt", ".venv/x.py"} {
+		p := filepath.Join(job.WorkDir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("y\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := job.Take(src, false); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"target/keep.txt": true, "node_modules/own/x.js": true, "target/new.txt": true, ".venv/x.py": false} {
+		if _, err := os.Stat(filepath.Join(src, filepath.FromSlash(name))); (err == nil) != want {
+			t.Errorf("after take, %s exists = %v, want %v", name, err == nil, want)
+		}
+	}
+}

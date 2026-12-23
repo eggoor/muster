@@ -123,7 +123,7 @@ func listFiles(root string, opts Options, allowGit bool) ([]string, error) {
 		}
 		// Auto-detection said git, but the command failed. Fall back to walk.
 	}
-	return walkFiles(root, opts.Exclude)
+	return walkFiles(root, opts.Exclude, nil)
 }
 
 func gitFiles(root string) ([]string, error) {
@@ -183,7 +183,9 @@ func filterExcluded(files, exclude []string) []string {
 	return out
 }
 
-func walkFiles(root string, exclude []string) ([]string, error) {
+// walkFiles lists the files below root. It passes over excluded paths and over
+// build and dependency folders, except the folders in keep.
+func walkFiles(root string, exclude []string, keep map[string]bool) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -198,7 +200,7 @@ func walkFiles(root string, exclude []string) ([]string, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if defaultSkipDirs[d.Name()] || excluded(rel, exclude) {
+			if (defaultSkipDirs[d.Name()] && !keep[rel]) || excluded(rel, exclude) {
 				return fs.SkipDir
 			}
 			return nil
@@ -508,8 +510,43 @@ func (j *Job) Changes() ([]Change, error) {
 	return changes, nil
 }
 
+// List returns the files now in the work tree as sorted slash-separated paths,
+// without those that Ignored reports.
+func (j *Job) List() ([]string, error) {
+	return walkFiles(j.WorkDir, j.exclude, j.baseDirs())
+}
+
+// Ignored reports whether Changes passes over the relative path rel, so that a
+// change there would be lost: it is excluded, or in a build or dependency
+// folder that held no file when the job started.
+func (j *Job) Ignored(rel string) bool {
+	if excluded(rel, j.exclude) {
+		return true
+	}
+	base := j.baseDirs()
+	for dir := path.Dir(rel); dir != "." && dir != "/"; dir = path.Dir(dir) {
+		if defaultSkipDirs[path.Base(dir)] && !base[dir] {
+			return true
+		}
+	}
+	return false
+}
+
+// baseDirs returns the folders that held files when the job started. A
+// repository may track files in a folder with a build folder's name; passing
+// over it would report those files as deleted.
+func (j *Job) baseDirs() map[string]bool {
+	dirs := map[string]bool{}
+	for p := range j.Files {
+		for dir := path.Dir(p); dir != "." && dir != "/" && !dirs[dir]; dir = path.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+	return dirs
+}
+
 func (j *Job) currentFiles() (map[string]FileInfo, error) {
-	files, err := walkFiles(j.WorkDir, j.exclude)
+	files, err := j.List()
 	if err != nil {
 		return nil, err
 	}

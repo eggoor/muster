@@ -332,8 +332,11 @@ A job runs on an isolated copy of a source directory:
   `<jobDir>/base.json`: `source`, `created_at`, `exclude` (the `Options.Exclude`
   globs, so a reopened job ignores the same paths) and `files` (relative slash
   path -> SHA-256, size and mode). `Open(jobDir string) (*Job, error)` reopens it.
-- `(*Job).Changes() ([]Change, error)`: added, modified, deleted files versus base
-  (sorted by path; directories `.git` and the excluded ones ignored).
+- `(*Job).Changes() ([]Change, error)`: added, modified, deleted files versus base,
+  sorted by path. Ignored are excluded paths and the directories named above, but not
+  one that held files when the job started: a repository may track files in `target`,
+  and ignoring them would report them as deleted. `(*Job).List()` returns the files
+  that Changes looks at, `(*Job).Ignored(rel)` whether it would miss a change to `rel`.
 - `(*Job).Diff(w io.Writer) error`: unified diff with 3 lines of context (own
   Myers line diff) in git's format, so `git apply` accepts it: each file starts
   with `diff --git a/<p> b/<p>`; added and deleted files carry `new file mode` /
