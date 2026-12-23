@@ -441,3 +441,32 @@ func TestFromHTTP429ReasonEmptyBody(t *testing.T) {
 		t.Fatal("expected a reason")
 	}
 }
+
+func TestFromHTTPTooLarge(t *testing.T) {
+	now := mustRFC3339(t, "2026-12-19T15:00:00Z")
+	header := http.Header{"X-Ratelimit-Reset-Requests": []string{"14m24s"}}
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   bool
+	}{
+		{"413", 413, "", true},
+		{"413 on a token quota", 413, `{"error":{"message":"Request too large ... (TPM): Limit 8000, Requested 9234","code":"rate_limit_exceeded"}}`, true},
+		{"400 context length", 400, "This model's maximum context length is 8192 tokens.", true},
+		{"400 context code", 400, `{"code":"context_length_exceeded"}`, true},
+		{"400 other", 400, "unknown parameter", false},
+		{"500 mentions it", 500, "context window", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			o := FromHTTP(tc.status, header, []byte(tc.body), Patterns{}, now)
+			if got := o.Kind == KindLimit; got != tc.want || TooLarge(tc.status, []byte(tc.body)) != tc.want {
+				t.Fatalf("outcome = %+v, want a limit: %v", o, tc.want)
+			}
+			if tc.want && !o.ResetAt.Equal(now.Add(time.Minute)) {
+				t.Fatalf("paused until %v, want one minute", o.ResetAt)
+			}
+		})
+	}
+}

@@ -34,6 +34,7 @@ internal/api                OpenAI-compatible chat client (streaming), ported fr
 internal/modelpick          choice of a chat model from a /models list (api.model "auto")
 internal/workspace          isolated job copies, change detection, take, diff
 internal/agent              running agent CLIs in a workspace
+internal/worker             built-in agent: lets a model behind an API do agent jobs
 internal/dispatch           provider selection and fallback
 internal/catalog            built-in knowledge about known agent CLIs (detection, install recipes)
 internal/config/genexample  maintainer tool: generates the built-in API catalog from awesome-free-ai
@@ -115,9 +116,12 @@ same id completely; a user entry `{"id": "x", "remove": true}` removes host entr
 
 Field rules:
 - `id`: `^[a-z0-9][a-z0-9._-]{0,63}$`, unique.
-- `kind`: `agent` (a CLI that edits files in a workspace) or `api` (text in, text out).
+- `kind`: `agent` (a CLI that edits files in a workspace) or `api` (a chat model behind
+  an HTTP API: text in, text out, and agent jobs through the built-in worker).
 - `capabilities`: free-form lowercase tags; the well-known ones are `code`, `review`,
-  `docs`, `text`, `long-context`.
+  `docs`, `text`, `long-context`. On an API provider, `code` also lets `--auto` give it
+  agent jobs. The built-in catalog leaves it out, because such a job sends repository
+  files to the provider; users add it.
 - `strength` 1..5 (default 3), `order` integer (lower = preferred, default 100).
 - `cost`: `free` | `paid` (default `paid`, so an unknown provider is never used
   without permission). `data_policy`: `no-training` | `may-log` | `trains` | `unknown`
@@ -137,7 +141,7 @@ Field rules:
   (`config.AutoModel`), see "Automatic model choice" below; `api.secret` optional (no
   Authorization header when absent); `api.max_output_tokens` default 8192;
   `api.temperature` optional; optional `api.system` (system prompt).
-- `timeout`: Go duration, default 45m for agents, 15m for APIs.
+- `timeout`: Go duration, default 45m for agents (one job), 15m for APIs (one request).
 - `limit_patterns`, `login_patterns`: case-insensitive Go regular expressions added
   to the built-in ones in internal/limits.
 - `secrets`: optional per-secret overrides: `keychain_service` (macOS), `service`
@@ -232,6 +236,9 @@ File `<state>/state.json`:
 - Limit: HTTP 429 and 402, built-in phrases (`rate limit`, `usage limit`, `quota`,
   `insufficient balance`, `insufficient_quota`, `too many requests`,
   `free usage limit`, `capacity`, `overloaded`), plus provider `limit_patterns`.
+- Request too large (`limits.TooLarge`: HTTP 413, or a 400 that names the context length
+  or window): a Limit that resets after one minute. Another provider may take the
+  request, and this one still takes smaller ones.
 - Login: HTTP 401, HTTP 403 with auth wording, built-in phrases (`unauthorized`,
   `invalid api key`, `login required`, `not logged in`, `authentication`), plus
   `login_patterns`. Login is checked before Limit.
@@ -309,15 +316,17 @@ SSE streaming, usage, finish reason, HTTP error parsing, `/models` listing), tri
 to what muster needs: `(*Client).Chat(ctx, Request) (Response, error)` and
 `(*Client).Models(ctx) ([]string, error)`, `api.New(baseURL, key string, httpClient
 *http.Client, userAgent string) *Client`. `Request{Model, System, Prompt string;
-MaxTokens int; Temperature *float64}`, `Response{Text, FinishReason string; PromptTokens,
-CompletionTokens int}`. HTTP failures return `*HTTPError{Status int; Header http.Header;
-Body []byte}` so internal/limits can classify them. An error that a provider sends
-inside its answer, after HTTP 200, is an HTTPError too: its status is the code in it if
-that is 401, 402, 403, 413 or 429, otherwise 200. A `User-Agent: muster/<version>`
-header is always sent (some gateways block default client agents). Error bodies are kept
-up to 64 KiB, with the API key redacted; successful bodies are read up to 64 MiB (room
-for SSE framing of well over 100,000 output tokens), and a larger one fails with an
-error instead of filling memory.
+Messages []Message; MaxTokens int; Temperature *float64}`; `Messages`, a conversation of
+`Message{Role, Content string}`, is sent instead of `Prompt` when it is not empty.
+`Response{Text, Reasoning, FinishReason string; PromptTokens, CompletionTokens int}`;
+`(Response).CutOff()` reports an answer that ended at the output token limit. HTTP
+failures return `*HTTPError{Status int; Header http.Header; Body []byte}` so
+internal/limits can classify them. An error that a provider sends inside its answer, after
+HTTP 200, is an HTTPError too: its status is the code in it if that is 401, 402, 403, 413
+or 429, otherwise 200. A `User-Agent: muster/<version>` header is always sent (some
+gateways block default client agents). Error bodies are kept up to 64 KiB, with the API
+key redacted; successful bodies are read up to 64 MiB (room for SSE framing of well over
+100,000 output tokens), and a larger one fails with an error instead of filling memory.
 
 ## Workspace (internal/workspace)
 
@@ -352,7 +361,8 @@ A job runs on an isolated copy of a source directory:
   no longer matches its base hash (or an added file already exists), unless `force`.
 Jobs live in `<state>/jobs/<job-id>/` with `job.json` (provider, brief path,
 source, status, times, outcome), `brief.md`, `output.log`, and for agent jobs
-`work/`, `base/` and `base.json`, for API jobs `response.md`. Job ids:
+`work/`, `base/` and `base.json`. `response.md` holds the answer of an API job, or the
+report of an agent job that the built-in worker did. Job ids:
 `<UTC yyyymmdd-hhmmss>-<name or 6 random hex>`.
 
 ## Agent runner (internal/agent)
@@ -370,28 +380,78 @@ exited PID may already belong to another process). It then classifies the tail o
 non-zero or the output matches a limit/login pattern). `Result{ExitCode int;
 Duration time.Duration; Outcome limits.Outcome; TimedOut bool}`.
 
+## Built-in worker (internal/worker)
+
+Lets a chat model behind an API provider do an agent job; muster itself is the agent.
+The model answers with actions written as text, the worker carries them out in `work/`
+and sends back the results, until the model reports that it is done. Text is used rather
+than native tool calls because it works with every OpenAI-compatible provider and because
+one reply can carry many actions: free quotas are counted in requests.
+
+- `Start(job *workspace.Job, brief string, log io.Writer) (*Session, error)`,
+  `(*Session).Run(ctx, chat Chat) (report string, err error)`, `(*Session).Close()`.
+  `Chat` is `func(ctx, system string, conversation []api.Message) (api.Response, error)`.
+  The session belongs to the job, not to a provider: after an error from `chat`, `Run`
+  can be called with another provider's `chat` and goes on where the last one stopped.
+- Actions: `<read path lines/>`, `<search pattern path/>`, `<list path/>`, `<edit path>`
+  with pairs of `<old>` and `<new>` lines, `<write path>`, `<delete path/>`, and `<done>`
+  with the report. A tag counts only at the start of a line. `prompt.go` is the system
+  prompt that explains them.
+- The first message holds the brief, the list of files (folders with counts when it
+  gets too long), and the content of `AGENTS.md` and of the files the brief names by
+  path, up to 64 KiB, which saves the request to ask for them.
+- Every file access goes through an `os.Root`, so neither a path nor a symlink leads out
+  of `work/`. `.git` and folders whose changes muster ignores are refused. Only UTF-8
+  text up to 4 MiB; line endings and file modes are kept. No action runs a command.
+- The old lines of an edit must occur exactly once. White space at line ends and an
+  indentation that is wrong by the same amount on all lines are forgiven. An edit is
+  made completely or not at all.
+- `<done>` ends the job only if nothing in the same reply failed or asked for
+  information and the report has at least 20 characters. A report that comes without a
+  change is sent back once with the list of files that really changed, because some
+  models report edits they only planned.
+- Habits of common models are tolerated, because each would cost a request: tool calls
+  written as text (Qwen, GLM), an edit without its closing tag or sent twice, questions
+  asked only in the reasoning (gpt-oss).
+- Bounds: 20 requests per job, 3 replies in a row without a usable action, 96 KiB of
+  results per message. When the conversation exceeds 400 KiB, or a provider calls it too
+  large, the oldest results and then the file contents in the first message are dropped.
+- Known limit: a file cannot get a line that ends with `</write>`, or, in an edit, with
+  `</edit>`, `</old>` or `</new>`.
+
+`internal/cli` supplies `chat`. It sends a request again when the provider names the end
+of its limit, as long as the waits take no more than 2 minutes in all (a per-minute
+quota), and up to twice after a limit without a known end, a server error, an error inside
+the answer or a lost connection. Then the provider's attempt ends and the dispatcher
+decides. `timeout` applies to each request; an attempt may take as long as an agent CLI
+(45m, or `--timeout`).
+
 ## Dispatcher (internal/dispatch)
 
 `Select(cat config.Catalog, st state.File, req Request, lookPath func(string) (string, error), now time.Time) ([]config.Provider, []Skip)`
 returns candidates in order and the reasons others were skipped (`Skip{ID, Reason}`).
 `Request{IDs []string; Kind string; Capabilities []string; AllowPaid bool;
 AllowTraining bool; MinStrength int; HasSecret func(name string) bool}`. Filtering:
-kind, all capabilities present, `cost` paid only with AllowPaid, `data_policy` `trains`
-only with AllowTraining, strength, availability in state, agent `requires` found by
-lookPath, and last, API providers whose `api.secret` HasSecret reports missing
-("missing secret <name>"; a nil HasSecret assumes present). `run` sets HasSecret from
-the secret store, so unconfigured providers never stop a run. Order: explicit
-IDs in the given order; otherwise `order`, then higher `strength`, then success rate
-(successes/runs, unknown = 0.5), then id.
-`Run(ctx, candidates, attempt func(config.Provider) (limits.Outcome, error), store *state.Store, now func() time.Time) (Attempts, error)`
-tries candidates in order: success -> stop; Limit -> `Disable` until
-`Outcome.DisableUntil`, try the next; Login -> disable 24 h with reason
-"login required", try the next; Other failure -> stop and report. State counters are
-updated after every attempt. For agent jobs a fresh workspace is used per attempt
-only if the previous attempt left no changes; otherwise the dispatcher stops and
-reports the partial changes. An agent that exits 0 and left changes is a success even
-when its output matches a limit or login pattern (agents often quote such phrases in
-their summaries); exit 0 without changes still counts as a limit or login.
+kind (an API provider also passes for agent jobs if it is named in IDs or lists `code`,
+else its reason is "capability code missing": the job sends it repository files, which
+`--auto` must not do unasked), all capabilities present, `cost` paid only with
+AllowPaid, `data_policy` `trains` only with AllowTraining, strength, availability in
+state, agent `requires` found by lookPath, and last, API providers whose `api.secret`
+HasSecret reports missing ("missing secret <name>"; a nil HasSecret assumes present).
+`run` sets HasSecret from the secret store, so unconfigured providers never stop a run.
+Order: explicit IDs in the given order; otherwise `order`, then higher `strength`, then
+success rate (successes/runs, unknown = 0.5), then id. `Run(ctx, candidates, attempt
+func(config.Provider) (limits.Outcome, error), store *state.Store, now func() time.Time)
+(Attempts, error)` tries candidates in order: success -> stop; Limit -> `Disable` until
+`Outcome.DisableUntil`, try the next; Login -> disable 24 h with reason "login
+required", try the next; Other failure -> stop and report. An attempt whose error wraps
+`ErrStop` also stops the run, after the provider was disabled as usual. State counters
+are updated after every attempt. An agent job goes on to the next provider only if the
+previous attempt left no changes; otherwise the run stops and reports the partial
+changes. The exception is a limit between two API providers: the built-in worker goes on
+with the same workspace and conversation. An agent that exits 0 and left changes is a
+success even when its output matches a limit or login pattern (agents often quote such
+phrases in their summaries); exit 0 without changes still counts as a limit or login.
 
 ## Commands (internal/cli)
 
@@ -434,8 +494,12 @@ candidates limited, 5 provider failed, 6 conflict on take, 1 other.
 - `muster run (--provider id[,id...] | --auto) --brief FILE [--repo DIR] [--kind
   agent|api] [--cap code,...] [--allow-paid] [--allow-training] [--job NAME]
   [--timeout D]` — agent jobs need `--repo`; API jobs write the answer to
-  `<job>/response.md` and print it. Prints the job id and outcome; API jobs also
-  report the model used (`model` in JSON, `provider: <id> model: <id>` on stderr). When no
+  `<job>/response.md` and print it, and so does an agent job done by an API provider
+  with the model's report. Prints the job id and outcome, for agent jobs the changed
+  files (`changes` in JSON), and for API providers the model used (`model` in JSON,
+  `provider: <id> model: <id>` on stderr). Status `partial` (exit 5): an agent job
+  stopped with changes in its workspace, or an answer was cut off at the output token
+  limit (what arrived is still printed and saved). When no
   provider can run, the output lists under `skipped` each provider passed over and
   why (filtered out, disabled, missing executable); when every candidate was
   limited, `skipped` lists each attempt with its limit or login reason. An agent
@@ -524,7 +588,8 @@ With `--from-source DIR` and `go` on PATH they build instead.
 2. Write a self-contained brief per subtask (role, files allowed, checks to run,
    "do not commit").
 3. `muster run --auto --kind agent --cap code --repo . --brief b.md --json`
-   (parallel jobs only on disjoint files).
+   (parallel jobs only on disjoint files). Agent CLIs do these jobs, and API providers
+   that list `code`.
 4. Review `muster diff JOB`; run the project's checks in the job workspace.
 5. `muster take JOB`; on rejection send a correction brief as a new job.
 Paid providers and providers whose `data_policy` is `trains` need the user's approval.

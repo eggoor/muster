@@ -163,6 +163,37 @@ then ids marked free, never embedding, audio, image or similar models) and remem
 the pick for 24 hours. The pick is a heuristic; `muster check <id>` shows it, and you
 can replace `"auto"` with any id from the provider's model list.
 
+### Letting an API provider change files
+
+API providers do text jobs. They can also do agent jobs, in which muster itself acts as
+the agent: it sends the model the brief and the files it asks for, makes its edits in the
+job's copy of the repository and returns its report. Name the provider to try it:
+
+```sh
+muster run --provider groq --repo . --brief task.md
+```
+
+To let `--auto` choose it for such jobs, add `code` to its capabilities:
+
+```json
+"capabilities": ["text", "review", "code"]
+```
+
+`muster setup` never does that for you, because the provider then receives files of your
+repository: check its `data_policy` and terms first. Also:
+
+- Choose a capable model by its id. `auto` takes the first free model by name, whatever it
+  is good at, and a router such as `openrouter/free` may answer every request of a job
+  with another model.
+- A small job takes 1 to 5 requests, and none takes more than 20. muster waits up to 2
+  minutes for a per-minute quota; at a longer limit the next API provider goes on with the
+  job. A quota of a few thousand tokens per minute only carries small jobs.
+- Providers from the built-in catalog have `order` 200 and above, so agent CLIs come first.
+  Lower the number to prefer an API provider.
+- Reasoning counts as output. If answers are cut off, raise `api.max_output_tokens`, to
+  24000 for example, and lower it if the provider refuses the default of 8192.
+- The model cannot run commands, so run the project's checks before `muster take`.
+
 ### OpenRouter (OpenAI-compatible)
 
 ```json

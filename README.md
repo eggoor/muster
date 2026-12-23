@@ -97,8 +97,9 @@ COMMAND` or `muster COMMAND --help` lists a command's flags.
    not fail a plain `muster check`.
 6. `muster run --auto --repo . --brief brief.md` (or
    `muster run --provider opencode-iceman --brief brief.md --repo .`) — run an agent job on an
-   isolated copy of the repository. For an API provider use
-   `muster run --auto --kind api --brief brief.md`; the answer is written to
+   isolated copy of the repository. API providers can do such jobs too (see
+   [docs/providers.md](docs/providers.md#letting-an-api-provider-change-files)).
+   For a text answer use `muster run --auto --kind api --brief brief.md`; it is written to
    `<job>/response.md` and printed. The job id and outcome are printed.
 7. `muster diff JOB` — review the changes in the job.
 8. `muster take JOB` — apply the job's changes to the source directory. Conflicts are
@@ -186,15 +187,17 @@ first.
 ### Provider fields
 
 - `id`: `^[a-z0-9][a-z0-9._-]{0,63}$`, unique.
-- `kind`: `agent` (a CLI that edits files in a workspace) or `api` (text in, text out).
+- `kind`: `agent` (a CLI that edits files in a workspace) or `api` (a chat model behind an
+  HTTP API).
 - `description`: free text shown in listings.
 - `capabilities`: free-form lowercase tags; well-known ones are `code`, `review`,
-  `docs`, `text`, `long-context`.
+  `docs`, `text`, `long-context`. `code` on an API provider lets `--auto` give it jobs
+  that change files, which sends it files of the repository.
 - `strength`: 1..5 (default 3); `order`: integer, lower is preferred (default 100).
 - `cost`: `free` or `paid` (default `paid`). `data_policy`: `no-training`, `may-log`,
   `trains` or `unknown` (default `unknown`). An unknown provider is never used by
   `--auto` without `--allow-paid` / `--allow-training`.
-- `timeout`: Go duration; default `45m` for agents, `15m` for APIs.
+- `timeout`: Go duration; default `45m` for agents (one job), `15m` for APIs (one request).
 - `limit_patterns`, `login_patterns`: case-insensitive Go regular expressions added to
   the built-in rate-limit and login patterns.
 
@@ -248,7 +251,7 @@ Under the state directory:
   `successes`, `failures`, `last_used`. A missing file means empty state.
 - `state.lock` — serializes updates.
 - `jobs/<job-id>/` — one directory per job containing `job.json`, `brief.md`,
-  `output.log`, `work/` (the isolated copy) and, for API jobs, `response.md`.
+  `output.log`, `work/` (the isolated copy) and, for API providers, `response.md`.
 - `installed.json` — what `muster setup` installed.
 - User secrets file fallback: `<user config>/secrets/<name>`.
 
@@ -314,7 +317,9 @@ headers or text such as `try again in 30 minutes` / `reset at <time>`.
 
 When a provider hits a limit or login failure, `muster run` records `disabled_till` in
 `state.json` (the reset time when known, otherwise now + 3 hours for a limit or + 24
-hours for a login) and tries the next candidate. Other failures stop and are reported.
+hours for a login) and tries the next candidate. A request that is too large for a
+provider also goes to the next one, and pauses the first for a minute. Other failures stop
+and are reported.
 `muster list` shows `available`, `disabled until <t>: <reason>` or `missing <exe>`.
 Providers marked `cost: "paid"` are only selected with `--allow-paid`; providers whose
 `data_policy` is `trains` are only selected with `--allow-training`.
@@ -340,6 +345,9 @@ Providers marked `cost: "paid"` are only selected with `--allow-paid`; providers
   directory is only modified by `muster take JOB`, which refuses to overwrite files
   that changed since the job started (or added files that already exist) unless
   `--force` is given. Review `muster diff JOB` before taking.
+- When an API provider does an agent job, the model only gets to read, search and change
+  files inside that copy: links and paths that lead out of it are refused, and it cannot
+  run commands. The files it reads are sent to the provider.
 - Providers are started without a shell, so provider commands are portable argv arrays
   and brief content is passed as a single argument or file, not interpolated into a
   command line.

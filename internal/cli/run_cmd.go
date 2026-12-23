@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -9,13 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eggoor/muster/internal/agent"
 	"github.com/eggoor/muster/internal/api"
 	"github.com/eggoor/muster/internal/config"
 	"github.com/eggoor/muster/internal/dispatch"
 	"github.com/eggoor/muster/internal/limits"
 	"github.com/eggoor/muster/internal/secret"
 	"github.com/eggoor/muster/internal/state"
-	"github.com/eggoor/muster/internal/version"
 	"github.com/eggoor/muster/internal/workspace"
 )
 
@@ -23,6 +24,9 @@ type skipItem struct {
 	ID     string `json:"id"`
 	Reason string `json:"reason"`
 }
+
+// maxChangesShown is how many changed files the text output of a run names.
+const maxChangesShown = 20
 
 type runJSONResult struct {
 	JobID     string     `json:"job_id"`
@@ -35,6 +39,7 @@ type runJSONResult struct {
 	Skipped   []skipItem `json:"skipped,omitempty"`
 	ExitCode  int        `json:"exit_code"`
 	Duration  string     `json:"duration,omitempty"`
+	Changes   []string   `json:"changes,omitempty"`
 	Response  string     `json:"response,omitempty"`
 	JobDir    string     `json:"job_dir,omitempty"`
 }
@@ -55,7 +60,7 @@ func runRun(args []string, g globalOptions, d deps, stdin io.Reader, stdout, std
 	fs.BoolVar(&auto, "auto", false, "pick providers automatically")
 	fs.StringVar(&briefPath, "brief", "", "the brief: a Markdown `FILE` describing the task")
 	fs.StringVar(&repo, "repo", "", "repository `DIR` an agent job works on a copy of")
-	fs.StringVar(&kind, "kind", "", "only providers of this `KIND`: agent or api")
+	fs.StringVar(&kind, "kind", "", "`KIND` of job: agent (changes files, needs --repo) or api (text only)")
 	fs.StringVar(&caps, "cap", "", "only providers with all these `CAPS`, e.g. code,review")
 	fs.BoolVar(&allowPaid, "allow-paid", false, "also allow paid providers")
 	fs.BoolVar(&allowTraining, "allow-training", false, "also allow providers that train on your data")
@@ -247,6 +252,11 @@ func emitRunResult(g globalOptions, stdout, stderr io.Writer, r runJSONResult) i
 			fmt.Fprintf(stderr, "provider: %s\n", r.Provider)
 		}
 	}
+	if n := len(r.Changes); n > maxChangesShown {
+		fmt.Fprintf(stderr, "changes: %s and %d more\n", strings.Join(r.Changes[:maxChangesShown], ", "), n-maxChangesShown)
+	} else if n > 0 {
+		fmt.Fprintf(stderr, "changes: %s\n", strings.Join(r.Changes, ", "))
+	}
 	fmt.Fprintf(stderr, "status: %s\n", r.Status)
 	if r.Reason != "" {
 		fmt.Fprintf(stderr, "reason: %s\n", r.Reason)
@@ -263,8 +273,9 @@ func runAgentJob(ctx context.Context, d deps, sec secret.Store, store *state.Sto
 	if err != nil {
 		return runJSONResult{Status: "failed", Reason: "workspace create: " + err.Error(), ExitCode: exitFailed}
 	}
-	_ = ws
 	logPath := filepath.Join(jobDir, "output.log")
+	w := &workerJob{d: d, sec: sec, store: store, ws: ws, jobDir: jobDir, briefPath: briefPath, timeout: timeoutOverride}
+	defer w.close()
 
 	var tried []string
 	var lastReason string
@@ -274,16 +285,23 @@ func runAgentJob(ctx context.Context, d deps, sec secret.Store, store *state.Sto
 	attempts, runErr := dispatch.Run(ctx, candidates, func(p config.Provider) (limits.Outcome, error) {
 		tried = append(tried, p.ID)
 		anyAttempt = true
-		pp := p
-		if timeoutOverride > 0 {
-			pp.Timeout = timeoutOverride.String()
-		}
-		res, err := d.runAgent(ctx, pp, jobWorkspaceDir(jobDir), briefPath, logPath, sec, nil)
-		outcome := res.Outcome
-		if err == nil && res.ExitCode == 0 && (outcome.Kind == limits.KindLimit || outcome.Kind == limits.KindLogin) {
-			changes, cerr := ws.Changes()
-			if cerr == nil && len(changes) > 0 {
-				outcome = limits.Outcome{Kind: limits.KindOK}
+		var outcome limits.Outcome
+		var err error
+		if p.Kind == "api" {
+			outcome, err = w.run(ctx, p)
+		} else {
+			pp := p
+			if timeoutOverride > 0 {
+				pp.Timeout = timeoutOverride.String()
+			}
+			var res agent.Result
+			res, err = d.runAgent(ctx, pp, jobWorkspaceDir(jobDir), briefPath, logPath, sec, nil)
+			outcome = res.Outcome
+			if err == nil && res.ExitCode == 0 && (outcome.Kind == limits.KindLimit || outcome.Kind == limits.KindLogin) {
+				changes, cerr := ws.Changes()
+				if cerr == nil && len(changes) > 0 {
+					outcome = limits.Outcome{Kind: limits.KindOK}
+				}
 			}
 		}
 		if err != nil && outcome.Kind == limits.KindOK {
@@ -299,16 +317,18 @@ func runAgentJob(ctx context.Context, d deps, sec secret.Store, store *state.Sto
 		} else {
 			lastReason = outcome.Reason
 		}
-		// For non-success, before fallback we need to see if there are partial changes.
-		if !(err == nil && outcome.Kind == limits.KindOK) {
-			// Only stop on partial changes when there would be a fallback (limit/login cases).
-			if outcome.Kind == limits.KindLimit || outcome.Kind == limits.KindLogin {
-				changes, cerr := ws.Changes()
-				if cerr == nil && len(changes) > 0 {
-					// signal stop: return Other-like through error? We'll handle by returning outcome as Other with special reason.
-					// But dispatch.Run will stop on Other. We want status "partial".
-					return limits.Outcome{Kind: limits.KindOther, Reason: "partial changes after failed attempt"}, fmt.Errorf("partial changes present")
-				}
+		// Another provider must not start over on top of partial changes. Only
+		// API providers can go on from them, sharing the worker's conversation.
+		stop := outcome.Kind == limits.KindLimit || outcome.Kind == limits.KindLogin
+		if p.Kind == "api" {
+			next := len(tried)
+			handOver := stop && next < len(candidates) && candidates[next].Kind == "api"
+			stop = err != nil && !handOver
+		}
+		if stop {
+			changes, cerr := ws.Changes()
+			if cerr == nil && len(changes) > 0 {
+				return outcome, fmt.Errorf("%w: partial changes in the workspace", dispatch.ErrStop)
 			}
 		}
 		return outcome, err
@@ -331,7 +351,7 @@ func runAgentJob(ctx context.Context, d deps, sec secret.Store, store *state.Sto
 		} else {
 			limitedOnly = false
 		}
-		if a.Err != nil && a.Outcome.Reason == "partial changes after failed attempt" {
+		if errors.Is(a.Err, dispatch.ErrStop) {
 			partial = true
 		}
 	}
@@ -343,20 +363,22 @@ func runAgentJob(ctx context.Context, d deps, sec secret.Store, store *state.Sto
 		last := attempts[len(attempts)-1]
 		status := "ok"
 		reason := ""
-		if changes, err := ws.Changes(); err == nil && len(changes) == 0 {
+		changed, err := changedPaths(ws)
+		if err == nil && len(changed) == 0 {
 			status = "no_change"
 			reason = "agent finished without changing the workspace"
 		}
-		return runJSONResult{Status: status, Provider: last.ProviderID, Providers: tried, Reason: reason, ExitCode: exitOK, Duration: formatDuration(last.Duration)}
+		return runJSONResult{Status: status, Provider: last.ProviderID, Model: w.model, Providers: tried, Reason: reason, ExitCode: exitOK, Duration: formatDuration(last.Duration), Changes: changed, Response: w.report}
 	}
 	if partial {
 		// find last attempt
 		last := attempts[len(attempts)-1]
 		reason := "partial changes left in workspace; not falling back"
-		if last.Outcome.Reason != "" && last.Outcome.Reason != "partial changes after failed attempt" {
+		if last.Outcome.Reason != "" {
 			reason = reason + ": " + last.Outcome.Reason
 		}
-		return runJSONResult{Status: "partial", Provider: last.ProviderID, Providers: tried, Reason: reason, ExitCode: exitFailed, Duration: formatDuration(last.Duration)}
+		changed, _ := changedPaths(ws)
+		return runJSONResult{Status: "partial", Provider: last.ProviderID, Providers: tried, Reason: reason, ExitCode: exitFailed, Duration: formatDuration(last.Duration), Changes: changed}
 	}
 	if limitedOnly && len(attempts) > 0 {
 		// all limited/login
@@ -389,6 +411,16 @@ func runAgentJob(ctx context.Context, d deps, sec secret.Store, store *state.Sto
 	return runJSONResult{Status: "failed", Provider: provider, Providers: tried, Reason: reason, ExitCode: exitFailed, Duration: formatDuration(dur)}
 }
 
+// changedPaths lists the files that differ from the start of the job.
+func changedPaths(ws *workspace.Job) ([]string, error) {
+	changes, err := ws.Changes()
+	paths := make([]string, 0, len(changes))
+	for _, c := range changes {
+		paths = append(paths, c.Path)
+	}
+	return paths, err
+}
+
 func runAPIJob(ctx context.Context, d deps, sec secret.Store, store *state.Store, candidates []config.Provider, jobDir, briefPath string, timeoutOverride time.Duration, now time.Time) runJSONResult {
 	brief, err := os.ReadFile(briefPath)
 	if err != nil {
@@ -397,64 +429,29 @@ func runAPIJob(ctx context.Context, d deps, sec secret.Store, store *state.Store
 	var tried []string
 	var responseText string
 	var modelUsed string
+	var cutOff string
 
 	attempts, runErr := dispatch.Run(ctx, candidates, func(p config.Provider) (limits.Outcome, error) {
 		tried = append(tried, p.ID)
-		if p.API == nil {
-			return limits.Outcome{Kind: limits.KindOther, Reason: "missing api config"}, fmt.Errorf("provider %s: missing api config", p.ID)
-		}
-		key := ""
-		if p.API.Secret != "" {
-			v, err := sec.Get(p.API.Secret)
-			if err != nil {
-				return limits.Outcome{Kind: limits.KindOther, Reason: "secret: " + err.Error()}, err
-			}
-			key = v
-		}
-		client := api.New(p.API.BaseURL, key, d.httpClient, "muster/"+version.Version)
 		timeout := p.TimeoutDuration()
 		if timeoutOverride > 0 {
 			timeout = timeoutOverride
 		}
 		callCtx, cancel := contextWithTimeout(ctx, timeout)
 		defer cancel()
-		model, err := resolveModel(callCtx, client, store, p, d.now().UTC())
+		conn, err := connectAPI(callCtx, d, sec, store, p)
 		if err != nil {
-			if he, ok := err.(*api.HTTPError); ok {
-				outcome := limits.FromHTTP(he.Status, he.Header, he.Body, limits.Patterns{Limit: p.LimitPatterns, Login: p.LoginPatterns}, d.now().UTC())
-				return outcome, err
-			}
-			return limits.Outcome{Kind: limits.KindOther, Reason: err.Error()}, err
+			return apiOutcome(d, store, p, err), err
 		}
-		maxTokens := p.API.MaxOutputTokens
-		if maxTokens == 0 {
-			maxTokens = 8192
-		}
-		resp, err := client.Chat(callCtx, api.Request{
-			Model:       model,
-			System:      p.API.System,
-			Prompt:      string(brief),
-			MaxTokens:   maxTokens,
-			Temperature: p.API.Temperature,
-		})
+		resp, err := conn.chat(callCtx, "", []api.Message{{Role: "user", Content: string(brief)}})
 		if err != nil {
-			if he, ok := err.(*api.HTTPError); ok {
-				if p.API.Model == config.AutoModel && (he.Status == 404 || (he.Status == 400 && strings.Contains(strings.ToLower(string(he.Body)), "model"))) {
-					if store != nil {
-						_ = store.Update(func(f *state.File) error {
-							f.ClearModel(p.ID)
-							return nil
-						})
-					}
-				}
-				outcome := limits.FromHTTP(he.Status, he.Header, he.Body, limits.Patterns{Limit: p.LimitPatterns, Login: p.LoginPatterns}, d.now().UTC())
-				return outcome, err
-			}
-			// context deadline / other
-			return limits.Outcome{Kind: limits.KindOther, Reason: err.Error()}, err
+			return apiOutcome(d, store, p, err), err
 		}
 		responseText = resp.Text
-		modelUsed = model
+		modelUsed = conn.model
+		if resp.CutOff() {
+			cutOff = fmt.Sprintf("the answer was cut off at %d output tokens; ask for less or raise api.max_output_tokens of %s", conn.maxTokens(), p.ID)
+		}
 		// write response.md
 		if err := os.WriteFile(filepath.Join(jobDir, "response.md"), []byte(resp.Text), 0o600); err != nil {
 			return limits.Outcome{Kind: limits.KindOther, Reason: "write response: " + err.Error()}, err
@@ -468,6 +465,9 @@ func runAPIJob(ctx context.Context, d deps, sec secret.Store, store *state.Store
 	var lastReason string
 	for _, a := range attempts {
 		if a.Err == nil && a.Outcome.Kind == limits.KindOK {
+			if cutOff != "" {
+				return runJSONResult{Status: "partial", Provider: a.ProviderID, Model: modelUsed, Providers: tried, Reason: cutOff, ExitCode: exitFailed, Duration: formatDuration(a.Duration), Response: responseText}
+			}
 			return runJSONResult{Status: "ok", Provider: a.ProviderID, Model: modelUsed, Providers: tried, ExitCode: exitOK, Duration: formatDuration(a.Duration), Response: responseText}
 		}
 		if a.Outcome.Kind == limits.KindLimit || a.Outcome.Kind == limits.KindLogin {

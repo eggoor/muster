@@ -224,10 +224,20 @@ func Classify(text string, extra Patterns, now time.Time) Outcome {
 	return o
 }
 
+var tooLargeRE = regexp.MustCompile(`(?i)context[_ ]length|context window|request too large|prompt is too long|reduce the length`)
+
+// TooLarge reports whether a provider refused a request for its size: HTTP
+// 413, or a 400 that says so. Sending the same request again is of no use.
+func TooLarge(status int, body []byte) bool {
+	return status == http.StatusRequestEntityTooLarge || status == http.StatusBadRequest && tooLargeRE.Match(body)
+}
+
 // FromHTTP classifies an HTTP response status and body into an outcome.
 // 2xx -> OK; 401 -> Login; 403 -> Login if the body/header has auth
-// wording, else Other; 402 and 429 -> Limit; other statuses -> Classify
-// on the body (so a 400/503 with "quota exceeded" is a Limit).
+// wording, else Other; 402 and 429 -> Limit; TooLarge -> Limit for a
+// minute, because another provider may take the request and this one takes
+// smaller ones; other statuses -> Classify on the body (so a 400/503 with
+// "quota exceeded" is a Limit).
 func FromHTTP(status int, header http.Header, body []byte, extra Patterns, now time.Time) Outcome {
 	reset := parseReset(header, string(body), now)
 
@@ -265,6 +275,8 @@ func FromHTTP(status int, header http.Header, body []byte, extra Patterns, now t
 		}
 		o.ResetAt = reset
 		return o
+	case TooLarge(status, body):
+		return Outcome{Kind: KindLimit, ResetAt: now.Add(time.Minute), Reason: "request too large"}
 	default:
 		o := Classify(string(body), extra, now)
 		o.ResetAt = reset

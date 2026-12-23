@@ -23,6 +23,7 @@ type deps struct {
 	runInteractive func(ctx context.Context, argv []string, dir string, stdin io.Reader, stdout, stderr io.Writer) error
 	openURL        func(string) error
 	httpClient     *http.Client
+	sleep          func(context.Context, time.Duration) error
 }
 
 func defaultDeps() deps {
@@ -35,6 +36,19 @@ func defaultDeps() deps {
 		runInteractive: defaultRunInteractive,
 		openURL:        browser.Open,
 		httpClient:     &http.Client{},
+		sleep:          sleepContext,
+	}
+}
+
+// sleepContext waits for d, or until ctx ends, whose error it then returns.
+func sleepContext(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
 	}
 }
 

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,14 @@ type usage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 }
+
+// reasoning holds the two fields in which providers send a model's reasoning.
+type reasoning struct {
+	Reasoning        optionalText `json:"reasoning"`
+	ReasoningContent optionalText `json:"reasoning_content"`
+}
+
+func (r reasoning) text() string { return string(cmp.Or(r.Reasoning, r.ReasoningContent)) }
 
 // optionalText is a string that stays empty when a provider sends another type.
 type optionalText string
@@ -77,6 +86,7 @@ type sseStreamChunk struct {
 	Choices []struct {
 		Delta struct {
 			Content string `json:"content"`
+			reasoning
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -120,9 +130,9 @@ func parseSSE(body []byte) (events []string, done bool) {
 }
 
 // parseChatStream consumes an SSE stream and accumulates the response.
-// Deltas other than choices[0].delta.content (for example reasoning
-// deltas) are ignored. An error event fails the whole answer, and so does a
-// stream that ends without [DONE] and without a finish_reason.
+// Deltas other than the content and reasoning of choices[0] are ignored. An
+// error event fails the whole answer, and so does a stream that ends without
+// [DONE] and without a finish_reason.
 func parseChatStream(body []byte) (Response, error) {
 	var result Response
 
@@ -138,6 +148,7 @@ func parseChatStream(body []byte) (Response, error) {
 
 		if len(chunk.Choices) > 0 {
 			result.Text += chunk.Choices[0].Delta.Content
+			result.Reasoning += chunk.Choices[0].Delta.text()
 			if chunk.Choices[0].FinishReason != "" {
 				result.FinishReason = chunk.Choices[0].FinishReason
 			}
@@ -163,6 +174,7 @@ type chatCompletion struct {
 	Choices []struct {
 		Message struct {
 			Content string `json:"content"`
+			reasoning
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -184,6 +196,7 @@ func parseChatCompletion(body []byte) (Response, error) {
 
 	return Response{
 		Text:             completion.Choices[0].Message.Content,
+		Reasoning:        completion.Choices[0].Message.text(),
 		FinishReason:     completion.Choices[0].FinishReason,
 		PromptTokens:     completion.Usage.PromptTokens,
 		CompletionTokens: completion.Usage.CompletionTokens,

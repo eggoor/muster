@@ -15,11 +15,19 @@ import (
 	"github.com/eggoor/muster/internal/version"
 )
 
-// Request describes a chat completion request.
+// Message is one turn of a conversation. Role is "user" or "assistant".
+type Message struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// Request describes a chat completion request. Messages, when not empty, is a
+// whole conversation that is sent instead of Prompt.
 type Request struct {
 	Model       string
 	System      string
 	Prompt      string
+	Messages    []Message
 	MaxTokens   int
 	Temperature *float64
 }
@@ -27,9 +35,15 @@ type Request struct {
 // Response is the result of a chat completion.
 type Response struct {
 	Text             string
+	Reasoning        string // what the model thought, if the provider tells
 	FinishReason     string
 	PromptTokens     int
 	CompletionTokens int
+}
+
+// CutOff reports whether the answer ended at the output token limit.
+func (r Response) CutOff() bool {
+	return r.FinishReason == "length" || strings.EqualFold(r.FinishReason, "max_tokens")
 }
 
 // Client is an OpenAI-compatible API client.
@@ -197,12 +211,6 @@ func isJSONBody(resp *http.Response, body []byte) bool {
 	return trimmed[0] == '{' || trimmed[0] == '['
 }
 
-// message is a single chat message.
-type message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
-
 // chatStreamOptions requests usage information in the final stream chunk.
 type chatStreamOptions struct {
 	IncludeUsage bool `json:"include_usage"`
@@ -211,7 +219,7 @@ type chatStreamOptions struct {
 // chatRequest is the JSON body of a Chat request.
 type chatRequest struct {
 	Model         string             `json:"model"`
-	Messages      []message          `json:"messages"`
+	Messages      []Message          `json:"messages"`
 	MaxTokens     int                `json:"max_tokens,omitempty"`
 	Temperature   *float64           `json:"temperature,omitempty"`
 	Stream        bool               `json:"stream"`
@@ -219,11 +227,15 @@ type chatRequest struct {
 }
 
 func encodeChatRequest(request Request) ([]byte, error) {
-	messages := make([]message, 0, 2)
+	messages := make([]Message, 0, len(request.Messages)+2)
 	if request.System != "" {
-		messages = append(messages, message{Role: "system", Content: request.System})
+		messages = append(messages, Message{Role: "system", Content: request.System})
 	}
-	messages = append(messages, message{Role: "user", Content: request.Prompt})
+	if len(request.Messages) > 0 {
+		messages = append(messages, request.Messages...)
+	} else {
+		messages = append(messages, Message{Role: "user", Content: request.Prompt})
+	}
 
 	payload := chatRequest{
 		Model:         request.Model,
@@ -248,7 +260,7 @@ func validateRequest(request Request) error {
 	if strings.TrimSpace(request.Model) == "" {
 		return fmt.Errorf("model is required")
 	}
-	if strings.TrimSpace(request.Prompt) == "" {
+	if len(request.Messages) == 0 && strings.TrimSpace(request.Prompt) == "" {
 		return fmt.Errorf("prompt is required")
 	}
 	if request.MaxTokens < 0 {

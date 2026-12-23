@@ -78,6 +78,7 @@ func baseDeps(now time.Time) deps {
 		return nil
 	}
 	d.httpClient = http.DefaultClient
+	d.sleep = func(context.Context, time.Duration) error { return nil }
 	return d
 }
 

@@ -104,7 +104,7 @@ func TestChatRequestShape(t *testing.T) {
 	if got.Model != "model-a" {
 		t.Errorf("model = %q", got.Model)
 	}
-	wantMessages := []message{
+	wantMessages := []Message{
 		{Role: "system", Content: "You are a coding assistant."},
 		{Role: "user", Content: "Write a function."},
 	}
@@ -554,6 +554,51 @@ func TestResponseBodySizeCap(t *testing.T) {
 			err := tt.call()
 			if err == nil || !strings.Contains(err.Error(), "exceeds 1024 bytes") {
 				t.Fatalf("error = %v, want a size error", err)
+			}
+		})
+	}
+}
+
+func TestChatSendsConversation(t *testing.T) {
+	var got chatRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = decodeChatRequest(t, r)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"half"},"finish_reason":"length"}]}`))
+	}))
+	defer server.Close()
+	resp, err := New(server.URL, "", nil, "").Chat(context.Background(), Request{
+		Model: "m", System: "s", Messages: []Message{{"user", "a"}, {"assistant", "b"}, {"user", "c"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Message{{"system", "s"}, {"user", "a"}, {"assistant", "b"}, {"user", "c"}}; fmt.Sprint(got.Messages) != fmt.Sprint(want) {
+		t.Errorf("messages = %v, want %v", got.Messages, want)
+	}
+	if !resp.CutOff() {
+		t.Error("an answer that ended at the token limit is not reported as cut off")
+	}
+	if (Response{FinishReason: "stop"}).CutOff() {
+		t.Error("a complete answer is reported as cut off")
+	}
+}
+
+func TestChatReasoning(t *testing.T) {
+	const stream = "data: {\"choices\":[{\"delta\":{\"%s\":\"let me \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"%s\":\"see\"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+	for name, tt := range map[string]struct{ body, want string }{
+		"reasoning":         {fmt.Sprintf(stream, "reasoning", "reasoning"), "let me see"},
+		"reasoning_content": {fmt.Sprintf(stream, "reasoning_content", "reasoning_content"), "let me see"},
+		"not streamed":      {`{"choices":[{"message":{"content":"ok","reasoning":"let me see"},"finish_reason":"stop"}]}`, "let me see"},
+		"another type":      {`{"choices":[{"message":{"content":"ok","reasoning":{"steps":[1]}},"finish_reason":"stop"}]}`, ""},
+		"null":              {`{"choices":[{"message":{"content":"ok","reasoning":null},"finish_reason":"stop"}]}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(tt.body)) }))
+			defer server.Close()
+			resp, err := New(server.URL, "", nil, "").Chat(context.Background(), Request{Model: "m", Prompt: "p"})
+			if err != nil || resp.Text != "ok" || resp.Reasoning != tt.want {
+				t.Fatalf("response = %+v, %v; want reasoning %q", resp, err, tt.want)
 			}
 		})
 	}

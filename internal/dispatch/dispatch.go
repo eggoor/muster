@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -10,6 +11,10 @@ import (
 	"github.com/eggoor/muster/internal/limits"
 	"github.com/eggoor/muster/internal/state"
 )
+
+// ErrStop, wrapped in the error of an attempt, keeps Run from trying the next
+// provider. A limit or login outcome still disables the provider.
+var ErrStop = errors.New("no fallback")
 
 // Request describes which providers to select.
 type Request struct {
@@ -61,7 +66,7 @@ func selectExplicit(cat config.Catalog, st state.File, req Request, lookPath fun
 			skips = append(skips, Skip{ID: id, Reason: "unknown id"})
 			continue
 		}
-		if reason, ok := skipReason(p, st, req, lookPath, now); ok {
+		if reason, ok := skipReason(p, true, st, req, lookPath, now); ok {
 			skips = append(skips, Skip{ID: p.ID, Reason: reason})
 			continue
 		}
@@ -78,7 +83,7 @@ func selectAuto(cat config.Catalog, st state.File, req Request, lookPath func(st
 	var cands []cand
 	var skips []Skip
 	for _, p := range cat.Providers {
-		if reason, ok := skipReason(p, st, req, lookPath, now); ok {
+		if reason, ok := skipReason(p, false, st, req, lookPath, now); ok {
 			skips = append(skips, Skip{ID: p.ID, Reason: reason})
 			continue
 		}
@@ -111,9 +116,17 @@ func successRate(ps state.ProviderState) float64 {
 	return float64(ps.Successes) / float64(ps.Runs)
 }
 
-func skipReason(p config.Provider, st state.File, req Request, lookPath func(string) (string, error), now time.Time) (string, bool) {
+func skipReason(p config.Provider, named bool, st state.File, req Request, lookPath func(string) (string, error), now time.Time) (string, bool) {
 	if req.Kind != "" && p.Kind != req.Kind {
-		return "kind", true
+		if req.Kind != "agent" || p.Kind != "api" {
+			return "kind", true
+		}
+		// An API provider does agent jobs through the built-in worker, which
+		// sends it files of the repository. Auto selection must not do that
+		// unless the user gave the provider the capability.
+		if !named && !hasCapability(p.Capabilities, "code") {
+			return "capability code missing", true
+		}
 	}
 	for _, cap := range req.Capabilities {
 		if !hasCapability(p.Capabilities, cap) {
@@ -174,7 +187,8 @@ func hasCapability(caps []string, want string) bool {
 
 // Run tries candidates in order. It records every attempt in state,
 // disables on Limit (until Outcome.DisableUntil(now)) and Login (24 h,
-// reason "login required"), stops on Other. It returns the attempts made.
+// reason "login required"), stops on Other and on ErrStop. It returns the
+// attempts made.
 func Run(ctx context.Context, candidates []config.Provider, attempt func(config.Provider) (limits.Outcome, error), store *state.Store, now func() time.Time) (Attempts, error) {
 	if now == nil {
 		now = time.Now
@@ -216,6 +230,8 @@ func Run(ctx context.Context, candidates []config.Provider, attempt func(config.
 		switch {
 		case err == nil && outcome.Kind == limits.KindOK:
 			return attempts, nil
+		case errors.Is(err, ErrStop):
+			return attempts, err
 		case outcome.Kind == limits.KindLimit:
 			continue
 		case outcome.Kind == limits.KindLogin:

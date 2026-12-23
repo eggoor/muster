@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -50,8 +51,8 @@ func TestSelectFilters(t *testing.T) {
 			wantIDs: []string{"agent1"},
 			wantSkips: map[string]string{
 				"agent2": "capability review missing",
-				"api1":   "kind",
-				"api2":   "kind",
+				"api1":   "capability code missing",
+				"api2":   "capability review missing",
 			},
 		},
 		{
@@ -60,8 +61,8 @@ func TestSelectFilters(t *testing.T) {
 			wantIDs: []string{"agent1"},
 			wantSkips: map[string]string{
 				"agent2": "paid (use --allow-paid)",
-				"api1":   "kind",
-				"api2":   "kind",
+				"api1":   "capability code missing",
+				"api2":   "paid (use --allow-paid)",
 			},
 		},
 		{
@@ -77,21 +78,19 @@ func TestSelectFilters(t *testing.T) {
 		{
 			name:    "strength filter",
 			req:     Request{Kind: "agent", AllowPaid: true, MinStrength: 3},
-			wantIDs: []string{"agent1"},
+			wantIDs: []string{"api2", "agent1"},
 			wantSkips: map[string]string{
 				"agent2": "strength",
-				"api1":   "kind",
-				"api2":   "kind",
+				"api1":   "capability code missing",
 			},
 		},
 		{
 			name:    "missing exe",
 			req:     Request{Kind: "agent", AllowPaid: true},
-			wantIDs: []string{"agent1"},
+			wantIDs: []string{"api2", "agent1"},
 			wantSkips: map[string]string{
 				"agent2": "missing tool2",
-				"api1":   "kind",
-				"api2":   "kind",
+				"api1":   "capability code missing",
 			},
 		},
 	}
@@ -371,10 +370,10 @@ func TestSelectSecretCheck(t *testing.T) {
 			},
 			wantIDs: []string{"agent1"},
 			wantSkips: map[string]string{
-				"api-missing":       "kind",
-				"api-present":       "kind",
-				"api-nosecret":      "kind",
-				"api-filtered-kind": "kind",
+				"api-missing":       "capability code missing",
+				"api-present":       "capability code missing",
+				"api-nosecret":      "capability code missing",
+				"api-filtered-kind": "capability code missing",
 			},
 			wantCalls: map[string]int{},
 		},
@@ -388,10 +387,10 @@ func TestSelectSecretCheck(t *testing.T) {
 			},
 			wantIDs: []string{"agent1"},
 			wantSkips: map[string]string{
-				"api-missing":       "kind",
-				"api-present":       "kind",
-				"api-nosecret":      "kind",
-				"api-filtered-kind": "kind",
+				"api-missing":       "capability code missing",
+				"api-present":       "capability code missing",
+				"api-nosecret":      "capability code missing",
+				"api-filtered-kind": "capability code missing",
 			},
 			wantCalls: map[string]int{},
 		},
@@ -457,5 +456,54 @@ func TestSelectSecretCheckExplicitAndAuto(t *testing.T) {
 	}
 	if len(skips2) != 1 || skips2[0].ID != "a" || skips2[0].Reason != "missing secret s1" {
 		t.Fatalf("auto skips=%v", skips2)
+	}
+}
+
+func TestSelectAPIForAgentJobs(t *testing.T) {
+	cat := config.Catalog{Providers: []config.Provider{
+		{ID: "cli", Kind: "agent", Capabilities: []string{"code"}, Order: 1, Cost: "free"},
+		{ID: "coder", Kind: "api", Capabilities: []string{"code", "text"}, Order: 2, Cost: "free"},
+		{ID: "texts", Kind: "api", Capabilities: []string{"text"}, Order: 3, Cost: "free"},
+		{ID: "trains", Kind: "api", Capabilities: []string{"code"}, Order: 4, Cost: "free", DataPolicy: "trains"},
+	}}
+	tests := []struct {
+		name string
+		req  Request
+		want []string
+	}{
+		{"auto needs the code capability", Request{Kind: "agent"}, []string{"cli", "coder"}},
+		{"a named provider does not", Request{Kind: "agent", IDs: []string{"texts", "coder"}}, []string{"texts", "coder"}},
+		{"unless capabilities are asked for", Request{Kind: "agent", IDs: []string{"texts"}, Capabilities: []string{"code"}}, nil},
+		{"training needs permission even when named", Request{Kind: "agent", IDs: []string{"trains"}}, nil},
+		{"a CLI never takes API jobs", Request{Kind: "api", IDs: []string{"cli", "texts"}}, []string{"texts"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, skips := Select(cat, state.File{}, tt.req, nil, fakeNow())
+			if !equalStrings(idsOf(got), tt.want) {
+				t.Fatalf("ids=%v want %v (skips=%v)", idsOf(got), tt.want, skips)
+			}
+		})
+	}
+}
+
+func TestRunErrStopDisablesWithoutFallback(t *testing.T) {
+	now := fakeNow()
+	store, err := state.Open(t.TempDir(), fakeNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts, err := Run(context.Background(), []config.Provider{{ID: "a"}, {ID: "b"}}, func(config.Provider) (limits.Outcome, error) {
+		return limits.Outcome{Kind: limits.KindLimit, Reason: "quota", ResetAt: now.Add(time.Hour)}, fmt.Errorf("%w: half done", ErrStop)
+	}, store, fakeNow)
+	if !errors.Is(err, ErrStop) || len(attempts) != 1 {
+		t.Fatalf("%d attempts, error %v", len(attempts), err)
+	}
+	snap, err := store.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps := snap.Providers["a"]; ps.DisabledTill == nil || !ps.DisabledTill.Equal(now.Add(time.Hour)) {
+		t.Fatalf("a = %+v, want it disabled for an hour", ps)
 	}
 }

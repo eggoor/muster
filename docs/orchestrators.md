@@ -15,7 +15,9 @@ muster list --json
 This prints a JSON array. Each element has:
 
 - `id` — pass to `muster run --provider` or `muster check`.
-- `kind` — `agent` or `api`.
+- `kind` — `agent` (an agent CLI) or `api` (a chat model). Agent CLIs do agent jobs; an
+  API provider does them too when it lists `code` or when you name it (see
+  [Run jobs](#3-run-jobs)).
 - `capabilities` — tags such as `code`, `review`, `docs`, `text`, `long-context`.
 - `cost` — `free` or `paid`.
 - `data_policy` — `no-training`, `may-log`, `trains` or `unknown`.
@@ -56,7 +58,7 @@ muster run --provider opencode-iceman --brief b.md --repo . --json
 Useful options:
 
 - `--repo DIR` — required for agent jobs; the source directory copied into the job.
-- `--kind agent|api` — restrict candidates.
+- `--kind agent|api` — the kind of job: `agent` changes files, `api` is text only.
 - `--cap code,review` — require all listed capabilities.
 - `--allow-paid` — allow `cost: "paid"` providers (only with the user's approval).
 - `--allow-training` — allow `data_policy: "trains"` providers (only with the user's
@@ -65,6 +67,21 @@ Useful options:
 - `--timeout D` — override the provider timeout.
 - `--json` — global flag, accepted before or after the command.
 
+An API provider can do an agent job as well. muster is the agent then: it sends the
+model your brief and the files the model asks for, makes the model's edits in the job's
+copy, and returns the model's report. `--auto` considers API providers that list `code`;
+with `--provider` you can name any of them. For these jobs:
+
+- **Name the files the worker needs by their path in the brief.** Their content goes along
+  with the first request. Free quotas count requests, so this matters.
+- **Run the checks yourself.** The model cannot run commands. Its report says which
+  checks are left; run them in the job workspace before you take the job.
+- **Keep the task small and precise.** Free models are weaker than agent CLIs, and a job
+  ends after 20 requests.
+- The files the model reads are sent to that provider.
+- The job may also be a question about the repository, such as a review: status
+  `no_change`, with the answer in `response`.
+
 API jobs need no repo; the answer is written to `<job>/response.md` and printed:
 
 ```sh
@@ -72,10 +89,19 @@ muster run --auto --kind api --cap text --brief brief.md --json
 ```
 
 `muster run --json` reports the job id and the outcome. Capture the job id — it is the
-argument to `show`, `diff` and `take`. The job directory is
+argument to `show`, `diff` and `take`. Other fields:
+
+- `status` — `ok`, `no_change`, `partial`, `limited`, `failed` or `no-provider`; `reason`
+  explains all but `ok`.
+- `changes` — the files an agent job changed.
+- `response` — the answer of an API job, or the model's report when an API provider did an
+  agent job.
+- `provider`, `model`, and `skipped` with the providers passed over and why.
+
+The job directory is
 `<state>/jobs/<job-id>/` (resolve `<state>` with `muster paths --json`); its
 `job.json` records provider, brief path, source, status, times and outcome, while
-`output.log` and, for API jobs, `response.md` hold the provider output.
+`output.log` and, for API providers, `response.md` hold the provider output.
 
 You may run jobs in parallel only on **disjoint files**: each worker must be allowed to
 edit a different set of files, because `muster take` applies whole-file changes and
@@ -90,11 +116,17 @@ muster show JOB
 
 Read the unified diff, then run the project's checks in the job workspace
 (`<state>/jobs/JOB/work`) where appropriate. Do not take a change you have not
-reviewed. For API jobs, read `response.md` (or the printed answer).
+reviewed. For API jobs, read `response.md` (or the printed answer). A worker's report is
+only its claim: compare it with `changes` and the diff.
 
 Status `no_change` means the agent exited 0 but left the workspace untouched. For a
 coding brief that usually means the brief did not reach the agent or the agent gave
 up, so read `output.log`.
+
+Status `partial` (exit 5) means there is something, but not all of it: an agent job
+stopped with changes in its workspace, for example at a limit, or a text answer was cut
+off at the provider's output limit. Review what is there, and take it, or send a new job
+for the rest.
 
 ## 5. Take the changes
 
@@ -117,8 +149,8 @@ explicitly asks for it.
 | 1 | Other error (bad config, I/O, etc.) |
 | 2 | Usage error |
 | 3 | No provider available |
-| 4 | All candidates limited (disabled by rate limit/login state) |
-| 5 | Provider failed (non-limit failure) |
+| 4 | All candidates limited (rate limit, quota or login, or the request was too large) |
+| 5 | Provider failed (non-limit failure), or the job is only partly done (`partial`) |
 | 6 | Conflict on `muster take` |
 
 On exit code 3 or 4, report that no usable provider is available; do not retry in a

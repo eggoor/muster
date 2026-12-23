@@ -65,7 +65,9 @@ func commandSpecs() []commandSpec {
 		{name: "run", summary: "Run a brief on an agent or API provider",
 			usage: "muster run (--auto | --provider IDS) --brief FILE [--repo DIR] [flags]",
 			about: "Agent jobs (--repo) work on a copy of the repository; review with muster diff and\n" +
-				"apply with muster take. API jobs print the answer and save it with the job.\n" +
+				"apply with muster take. Agent CLIs do them, and API providers that you name or that\n" +
+				"list the code capability: muster sends the model the files it needs and makes its\n" +
+				"edits. Without --repo, the answer is printed and saved with the job.\n" +
 				"Paid providers and providers that train on your data need --allow-paid and\n" +
 				"--allow-training. A provider that hits a limit is paused and the next one tried.",
 			run: runRun},
