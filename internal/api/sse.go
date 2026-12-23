@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 )
 
@@ -11,6 +12,64 @@ import (
 type usage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
+}
+
+// optionalText is a string that stays empty when a provider sends another type.
+type optionalText string
+
+func (t *optionalText) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*t = optionalText(s)
+	}
+	return nil
+}
+
+// lateError returns the error in a stream event, or in a body without choices,
+// that a provider sent after it had answered HTTP 200; nil if there is none.
+// Most send an error object, iFlytek a code and a message. The status is the
+// code in it if that tells how to go on (login, limit, size), otherwise 200.
+func lateError(event []byte) error {
+	var e struct {
+		Error   json.RawMessage   `json:"error"`
+		Code    json.RawMessage   `json:"code"`
+		Message optionalText      `json:"message"`
+		Choices []json.RawMessage `json:"choices"`
+	}
+	if json.Unmarshal(event, &e) != nil {
+		return nil
+	}
+	none := func(v json.RawMessage) bool {
+		switch string(v) {
+		case "", "null", "false", "0", `"0"`, `""`, "{}":
+			return true
+		}
+		return false
+	}
+	if none(e.Error) && (none(e.Code) || e.Message == "" || len(e.Choices) > 0) {
+		return nil
+	}
+	code := e.Code
+	var inner struct {
+		Code json.RawMessage `json:"code"`
+	}
+	if json.Unmarshal(e.Error, &inner) == nil && inner.Code != nil {
+		code = inner.Code
+	}
+	he := &HTTPError{Status: http.StatusOK, Body: event}
+	switch strings.Trim(string(code), `"`) {
+	case "401":
+		he.Status = http.StatusUnauthorized
+	case "402":
+		he.Status = http.StatusPaymentRequired
+	case "403":
+		he.Status = http.StatusForbidden
+	case "413":
+		he.Status = http.StatusRequestEntityTooLarge
+	case "429":
+		he.Status = http.StatusTooManyRequests
+	}
+	return he
 }
 
 // sseStreamChunk is one parsed chunk of an SSE stream.
@@ -62,8 +121,8 @@ func parseSSE(body []byte) (events []string, done bool) {
 
 // parseChatStream consumes an SSE stream and accumulates the response.
 // Deltas other than choices[0].delta.content (for example reasoning
-// deltas) are ignored. A stream that ends without [DONE] and without a
-// finish_reason is an error.
+// deltas) are ignored. An error event fails the whole answer, and so does a
+// stream that ends without [DONE] and without a finish_reason.
 func parseChatStream(body []byte) (Response, error) {
 	var result Response
 
@@ -72,6 +131,9 @@ func parseChatStream(body []byte) (Response, error) {
 		var chunk sseStreamChunk
 		if err := json.Unmarshal([]byte(event), &chunk); err != nil {
 			return Response{}, fmt.Errorf("decode stream event: %w", err)
+		}
+		if err := lateError([]byte(event)); err != nil {
+			return Response{}, err
 		}
 
 		if len(chunk.Choices) > 0 {
@@ -114,6 +176,9 @@ func parseChatCompletion(body []byte) (Response, error) {
 		return Response{}, fmt.Errorf("decode completion response: %w", err)
 	}
 	if len(completion.Choices) == 0 {
+		if err := lateError(body); err != nil {
+			return Response{}, err
+		}
 		return Response{}, errors.New("chat response contains no choices")
 	}
 

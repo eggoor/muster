@@ -558,3 +558,42 @@ func TestResponseBodySizeCap(t *testing.T) {
 		})
 	}
 }
+
+func TestChatErrorAfterOK(t *testing.T) {
+	const good = "data: {\"code\":0,\"message\":\"Success\",\"error\":null,\"choices\":[{\"delta\":{\"content\":\"fine\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+	tests := map[string]struct {
+		body   string
+		status int // of the HTTPError wanted; 0 means none
+	}{
+		"error object":       {`data: {"choices":[],"error":{"message":"No valid response generated","code":422}}` + "\n\n" + good, 200},
+		"after some text":    {`data: {"choices":[{"delta":{"content":"half"}}]}` + "\n\n" + `data: {"error":{"message":"overloaded"},"choices":[{"finish_reason":"error"}]}` + "\n\n", 200},
+		"limit":              {`data: {"error":{"message":"slow down","code":429}}` + "\n\ndata: [DONE]\n\n", 429},
+		"code as text":       {`data: {"error":{"message":"no credit","code":"402"}}` + "\n\ndata: [DONE]\n\n", 402},
+		"code and message":   {`data: {"code":11200,"message":"AppIdNoAuthError"}` + "\n\ndata: [DONE]\n\n", 200},
+		"error is text":      {`data: {"error":"key top-secret is bad"}` + "\n\ndata: [DONE]\n\n", 200},
+		"not streamed":       {`{"error":{"message":"bad key","code":401}}`, 401},
+		"nothing went wrong": {good, 0},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if strings.HasPrefix(tt.body, "data:") {
+					w.Header().Set("Content-Type", "text/event-stream")
+				}
+				fmt.Fprint(w, tt.body)
+			}))
+			defer srv.Close()
+			resp, err := New(srv.URL, "top-secret", nil, "").Chat(context.Background(), Request{Model: "m", Prompt: "hi"})
+			var he *HTTPError
+			if tt.status == 0 {
+				if err != nil || resp.Text != "fine" {
+					t.Fatalf("got %q, %v", resp.Text, err)
+				}
+				return
+			}
+			if !errors.As(err, &he) || he.Status != tt.status || strings.Contains(err.Error(), "top-secret") {
+				t.Fatalf("got %+v, %v; want status %d", resp, err, tt.status)
+			}
+		})
+	}
+}

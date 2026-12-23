@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -98,10 +99,16 @@ func (c *Client) Chat(ctx context.Context, request Request) (Response, error) {
 		return Response{}, err
 	}
 
+	parse := parseChatStream
 	if isJSONBody(resp, body) {
-		return parseChatCompletion(body)
+		parse = parseChatCompletion
 	}
-	return parseChatStream(body)
+	answer, err := parse(body)
+	var he *HTTPError
+	if errors.As(err, &he) {
+		he.Body = redactSecret(he.Body, c.apiKey)
+	}
+	return answer, err
 }
 
 // Models lists the model ids exposed by the API.

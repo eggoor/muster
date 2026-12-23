@@ -310,12 +310,14 @@ to what muster needs: `(*Client).Chat(ctx, Request) (Response, error)` and
 `(*Client).Models(ctx) ([]string, error)`, `api.New(baseURL, key string, httpClient
 *http.Client, userAgent string) *Client`. `Request{Model, System, Prompt string;
 MaxTokens int; Temperature *float64}`, `Response{Text, FinishReason string; PromptTokens,
-CompletionTokens int}`. HTTP failures return `*HTTPError{Status int; Header
-http.Header; Body []byte}` so internal/limits can classify them. A
-`User-Agent: muster/<version>` header is always sent (some gateways block default
-client agents). Error bodies are kept up to 64 KiB, with the API key redacted;
-successful bodies are read up to 64 MiB (room for SSE framing of well over 100,000
-output tokens), and a larger one fails with an error instead of filling memory.
+CompletionTokens int}`. HTTP failures return `*HTTPError{Status int; Header http.Header;
+Body []byte}` so internal/limits can classify them. An error that a provider sends
+inside its answer, after HTTP 200, is an HTTPError too: its status is the code in it if
+that is 401, 402, 403, 413 or 429, otherwise 200. A `User-Agent: muster/<version>`
+header is always sent (some gateways block default client agents). Error bodies are kept
+up to 64 KiB, with the API key redacted; successful bodies are read up to 64 MiB (room
+for SSE framing of well over 100,000 output tokens), and a larger one fails with an
+error instead of filling memory.
 
 ## Workspace (internal/workspace)
 
